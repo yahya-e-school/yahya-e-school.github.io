@@ -155,20 +155,39 @@
       animation: fadeSlideUp 0.24s cubic-bezier(0.22, 1, 0.36, 1);
     }
 
-    @page { size: A4 portrait; margin: 10mm; }
+    @page { size: A4; margin: 8mm; }
     @media print {
       html, body {
-        background: #ffffff !important;
-        color: #0f172a !important;
-        margin: 0 !important;
-        padding: 0 !important;
+        width: 100% !important;
         height: auto !important;
         min-height: 0 !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        background: #ffffff !important;
+        color: #0f172a !important;
         overflow: visible !important;
         -webkit-print-color-adjust: exact !important;
         print-color-adjust: exact !important;
+        color-adjust: exact !important;
       }
-      /* When printing a dedicated voucher/report via triggerInPagePrint */
+
+      /* Hide ALL navigation, headers, sidebars, interactive buttons, and UI chrome */
+      aside,
+      nav,
+      header,
+      #academy-preloader,
+      #modal-root,
+      #toast-root,
+      #achi-ai-widget,
+      #print-root button,
+      #print-root [onclick],
+      .no-print,
+      button.no-print,
+      [data-mobile-nav] {
+        display: none !important;
+      }
+
+      /* Dedicated isolated document mode (Salary Slips, Result Cards, Fee Challans, ID Cards, Expense PDFs) */
       body.is-printing-root > *:not(#print-root) {
         display: none !important;
       }
@@ -177,21 +196,37 @@
         visibility: visible !important;
         position: static !important;
         width: 100% !important;
+        max-width: 100% !important;
         height: auto !important;
-        margin: 0 !important;
+        margin: 0 auto !important;
         padding: 0 !important;
         overflow: visible !important;
         background: #ffffff !important;
+        box-sizing: border-box !important;
       }
-      /* When printing a normal page via browser Print / Save as PDF */
-      body:not(.is-printing-root) #print-root,
-      body:not(.is-printing-root) #academy-preloader,
-      body:not(.is-printing-root) #modal-root,
-      body:not(.is-printing-root) #toast-root,
-      body:not(.is-printing-root) #achi-ai-widget,
-      body:not(.is-printing-root) aside,
-      body:not(.is-printing-root) nav,
-      .no-print {
+      body.is-printing-root #print-root > div {
+        display: block !important;
+        width: 100% !important;
+        max-width: 100% !important;
+        height: auto !important;
+        margin: 0 auto !important;
+        padding: 0 !important;
+        overflow: visible !important;
+        box-sizing: border-box !important;
+      }
+      #print-root thead,
+      body:not(.is-printing-root) main thead {
+        display: table-header-group !important;
+      }
+      body.is-printing-root #print-root > div > * {
+        margin-left: auto !important;
+        margin-right: auto !important;
+        max-width: 100% !important;
+        box-sizing: border-box !important;
+      }
+
+      /* Standard page print fallback when #print-root is not active */
+      body:not(.is-printing-root) #print-root {
         display: none !important;
       }
       body:not(.is-printing-root) #app,
@@ -200,11 +235,42 @@
         visibility: visible !important;
         position: static !important;
         width: 100% !important;
+        max-width: 100% !important;
         height: auto !important;
         overflow: visible !important;
-        margin: 0 !important;
+        margin: 0 auto !important;
         padding: 0 !important;
         background: #ffffff !important;
+      }
+
+      /* Preserve native fonts, crisp borders, embedded graphics, QR codes & watermarks without clipping */
+      #print-root *,
+      body:not(.is-printing-root) main * {
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
+        color-adjust: exact !important;
+        box-sizing: border-box !important;
+      }
+      #print-root table {
+        width: 100% !important;
+        border-collapse: collapse !important;
+        page-break-inside: auto !important;
+      }
+      #print-root tr,
+      #print-root .challan-copy,
+      #print-root #printable-id-card-box,
+      #print-root #teacher-salary-slip-sheet,
+      #print-root #grand-result-card-sheet {
+        page-break-inside: avoid !important;
+        break-inside: avoid !important;
+        box-shadow: none !important;
+      }
+      #print-root img,
+      #print-root svg,
+      #print-root canvas {
+        max-width: 100% !important;
+        page-break-inside: avoid !important;
+        break-inside: avoid !important;
       }
     }
 
@@ -2564,13 +2630,13 @@
       if (typeof document !== 'undefined') {
         const useCreatorBrand = isMainPublicLogin || isCreatorRole;
         document.title = useCreatorBrand
-          ? 'Yahya e-School — Master Portal'
-          : `${s.academyName || "The Achiever's Academy"} — Student & Teacher Portal`;
-        const activeIcon = useCreatorBrand ? CREATOR_LOGO_SRC : getAcademyLogoSrc();
+          ? 'Yahya E-School AI Powered'
+          : `${s.academyName || "The Achiever's Academy"} — Yahya E-School AI Powered`;
+        // Always keep App Icon, Favicon & Preloader locked to Yahya E-School (CREATOR_LOGO_SRC)
         const favicon = document.querySelector('link[rel="icon"]');
-        if (favicon) favicon.setAttribute('href', activeIcon);
+        if (favicon) favicon.setAttribute('href', CREATOR_LOGO_SRC);
         const preloaderImg = document.querySelector('#academy-preloader img');
-        if (preloaderImg) preloaderImg.setAttribute('src', activeIcon);
+        if (preloaderImg) preloaderImg.setAttribute('src', CREATOR_LOGO_SRC);
       }
     }
 
@@ -3210,10 +3276,11 @@
             </div>
           </div>
 
-          <div id="grand-result-card-sheet" class="bg-white border-2 border-[#002F6C] rounded-2xl overflow-hidden shadow-sm">
+          <div id="grand-result-card-sheet" class="relative bg-white border-2 border-[#002F6C] rounded-2xl overflow-hidden shadow-sm">
+            <img src="${getAcademyLogoSrc()}" alt="" style="position:absolute;top:54%;left:50%;transform:translate(-50%,-50%) rotate(-12deg);width:260px;height:260px;object-fit:contain;opacity:0.055;pointer-events:none;z-index:0;" />
             <!-- Academy Header -->
             <div class="bg-[#002F6C] text-white px-5 py-4 border-b-4 border-[#FFD100] flex items-center gap-4">
-              <img src="${ACADEMY_LOGO_SRC}" alt="The Achiever's Academy Logo" class="w-16 h-16 rounded-xl bg-white p-1 object-contain shrink-0 shadow" />
+              <img src="${getAcademyLogoSrc()}" alt="Institute Logo" class="w-16 h-16 rounded-xl bg-white p-1 object-contain shrink-0 shadow" />
               <div class="flex-1 min-w-0">
                 <h2 class="text-lg sm:text-xl font-extrabold tracking-wide uppercase text-white">The Achiever's Academy</h2>
                 <p class="text-xs font-semibold text-[#FFD100]">Everyone is an Achiever • Regular Test System (RTS)</p>
@@ -3300,6 +3367,28 @@
       `);
     }
 
+    window.addEventListener('beforeprint', () => {
+      if (document.body.classList.contains('is-printing-root')) return;
+      const printRoot = document.getElementById('print-root');
+      if (!printRoot) return;
+      const candidate =
+        document.getElementById('teacher-salary-slip-sheet') ||
+        document.getElementById('grand-result-card-sheet') ||
+        document.getElementById('printable-id-card-box');
+      if (candidate) {
+        printRoot.innerHTML = `<div class="p-2 bg-white">${candidate.outerHTML}</div>`;
+        printRoot.classList.remove('hidden');
+        document.body.classList.add('is-printing-root');
+        const cleanupAuto = () => {
+          document.body.classList.remove('is-printing-root');
+          printRoot.innerHTML = '';
+          printRoot.classList.add('hidden');
+          window.removeEventListener('afterprint', cleanupAuto);
+        };
+        window.addEventListener('afterprint', cleanupAuto);
+      }
+    });
+
     function triggerInPagePrint(contentHtml, docTitle) {
       const printRoot = document.getElementById('print-root');
       if (!printRoot) { window.print(); return; }
@@ -3378,10 +3467,11 @@
             </div>
           </div>
 
-          <div id="teacher-salary-slip-sheet" class="bg-white border-2 border-[#002F6C] rounded-2xl overflow-hidden shadow-sm">
+          <div id="teacher-salary-slip-sheet" class="relative bg-white border-2 border-[#002F6C] rounded-2xl overflow-hidden shadow-sm">
+            <img src="${getAcademyLogoSrc()}" alt="" style="position:absolute;top:54%;left:50%;transform:translate(-50%,-50%) rotate(-12deg);width:250px;height:250px;object-fit:contain;opacity:0.055;pointer-events:none;z-index:0;" />
             <!-- Header -->
             <div class="bg-[#002F6C] text-white px-5 py-4 border-b-4 border-[#FFD100] flex items-center gap-4">
-              <img src="${ACADEMY_LOGO_SRC}" alt="The Achiever's Academy Logo" class="w-16 h-16 rounded-xl bg-white p-1 object-contain shrink-0 shadow" />
+              <img src="${getAcademyLogoSrc()}" alt="Institute Logo" class="w-16 h-16 rounded-xl bg-white p-1 object-contain shrink-0 shadow" />
               <div class="flex-1 min-w-0">
                 <h2 class="text-lg sm:text-xl font-extrabold tracking-wide uppercase text-white">The Achiever's Academy</h2>
                 <p class="text-xs font-semibold text-[#FFD100]">Everyone is an Achiever • Monthly Payroll &amp; Salary Voucher</p>
@@ -6118,12 +6208,16 @@
 
     function printClassTimetable(classId) {
       const rows = (state.timetable || []).filter(x => x.classId === classId);
+      const siteCfg = getSiteSettings();
+      const instName = escapeHtml((siteCfg.academyName || "The Achiever's Academy").toUpperCase());
+      const instTagline = siteCfg.academyTagline ? `<p style="margin:1px 0 0;font-size:11px;color:#64748b;">${escapeHtml(siteCfg.academyTagline)}</p>` : '';
       const html = `
         <div style="font-family:Inter,Arial,sans-serif;padding:24px;color:#0f172a;">
           <div style="display:flex;align-items:center;gap:14px;border-bottom:3px solid #002F6C;padding-bottom:12px;margin-bottom:16px;">
-            <img src="${getActiveLogoSrc()}" style="width:52px;height:52px;object-fit:contain;" />
+            <img src="${getAcademyLogoSrc()}" style="width:52px;height:52px;object-fit:contain;" />
             <div>
-              <h1 style="margin:0;font-size:20px;font-weight:800;color:#002F6C;">THE ACHIEVER'S ACADEMY</h1>
+              <h1 style="margin:0;font-size:20px;font-weight:800;color:#002F6C;">${instName}</h1>
+              ${instTagline}
               <p style="margin:2px 0 0;font-size:12px;color:#475569;">Official Class Timetable — <strong>${escapeHtml(classId)}</strong></p>
             </div>
           </div>
@@ -9875,7 +9969,7 @@
               <div>
                 <label class="block text-[11px] font-semibold uppercase text-slate-500 mb-1">Assigned Class</label>
                 <select onchange="updateTeacherRTSFilter('classId', this.value)" class="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm font-medium bg-slate-50 focus:outline-none focus:ring-2 focus:ring-indigo-500">
-                  ${teacher.classes.map(c => `<option value="${c}" ${c === classId ? 'selected' : ''}>${c}</option>`).join('')}
+                  ${(teacher.classes || []).map(c => `<option value="${c}" ${c === classId ? 'selected' : ''}>${c}</option>`).join('')}
                 </select>
               </div>
               <div>
@@ -11858,6 +11952,114 @@ function buildStudentAiReply(student, rawQuery) {
         <div>Theek hai, main abhi check karta hoon! <strong>"${escapeHtml(searchTerm)}"</strong> kis <strong>Class / Group</strong> ka bacha hai?</div>
         <div class="flex flex-wrap gap-1.5 mt-2">${clsBtns}</div>
       `;
+    }
+
+    function formatAdminFullStudentCard(stu) {
+      if (!stu) return 'Student record nahi mila.';
+      const ft = getStudentFeeTotals(stu);
+      const att = stu.attendanceStats || { totalDays: 0, present: 0, absent: 0, leave: 0 };
+      const attPct = att.totalDays > 0 ? Math.round((att.present / att.totalDays) * 100) : 0;
+      return `
+        <div class="space-y-1.5">
+          <div class="font-extrabold text-slate-900">${escapeHtml(stu.name)} <span class="text-[11px] font-mono text-slate-500">(${escapeHtml(stu.rollNo || stu.id)})</span></div>
+          <div class="text-[11px] text-slate-600">Class: <strong>${escapeHtml(stu.classId || '-')}</strong> | Phone: <span class="font-mono">${escapeHtml(stu.phone || '-')}</span></div>
+          <div class="text-[11px]">• Fee Paid: <span class="text-emerald-700 font-bold">${formatPKR(ft.totalPaid)}</span> | Pending: <span class="text-rose-600 font-bold">${formatPKR(ft.totalPending)}</span></div>
+          <div class="text-[11px]">• Attendance: <strong>${att.present}/${att.totalDays}</strong> (${attPct}% Present)</div>
+          <div class="flex flex-wrap gap-1.5 mt-2">
+            <button onclick="openGrandResultCardModal('${stu.id}')" class="px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-[#004799] border border-blue-200 text-[11px] font-bold">RTS Result Card</button>
+            <button onclick="printStudentFeeChallan('${stu.id}')" class="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-[11px] font-bold">Fee Challan PDF</button>
+          </div>
+        </div>
+      `;
+    }
+
+    function aiSelectAdminStudent(studentId) {
+      const stu = (state.students || []).find(s => s.id === studentId);
+      if (!stu) return;
+      aiChatState.pendingAdminStudentQuery = null;
+      pushAiMessage('user', `${escapeHtml(stu.name)} (${escapeHtml(stu.classId || '')})`);
+      pushAiMessage('ai', formatAdminFullStudentCard(stu));
+      render();
+      setTimeout(() => { const b = document.getElementById('ai-chat-messages'); if (b) b.scrollTop = b.scrollHeight; }, 30);
+    }
+
+    function aiShowTeacherRoundResult(stu, roundId) {
+      if (!stu) return 'Student record nahi mila.';
+      const data = computeGrandResultCardData(stu, roundId || 'ALL');
+      const rowsHtml = (data.subjectRows || []).map(r => `
+        <div class="flex items-center justify-between text-[11px] py-0.5 border-b border-slate-100 last:border-0">
+          <span class="font-semibold text-slate-700">${escapeHtml(r.subject)}</span>
+          <span class="font-mono font-bold text-slate-900">${r.max > 0 ? `${r.obt}/${r.max} (${r.pct}%) — ${r.grade}` : 'Pending'}</span>
+        </div>
+      `).join('');
+      return `
+        <div class="space-y-1.5">
+          <div class="font-extrabold text-slate-900">${escapeHtml(stu.name)} — ${escapeHtml(data.roundLabel)}</div>
+          <div class="bg-slate-50 border border-slate-200 rounded-lg p-2 space-y-0.5">${rowsHtml || '<div class="text-[11px] text-slate-500">Koi subject assign nahi hai.</div>'}</div>
+          <div class="text-[11px] font-bold">Overall: <span class="text-[#004799]">${data.grandMax > 0 ? `${data.grandObt}/${data.grandMax} (${data.grandPct}% — ${data.grandGrade.grade})` : 'Pending'}</span></div>
+          <div class="mt-1.5"><button onclick="openGrandResultCardModal('${stu.id}', '${roundId || 'ALL'}')" class="px-2.5 py-1 rounded-lg bg-[#004799] text-white text-[11px] font-bold">Open Official Result Card</button></div>
+        </div>
+      `;
+    }
+
+    function aiSelectTeacherRoundPrompt(studentId) {
+      const stu = (state.students || []).find(s => s.id === studentId);
+      if (!stu) return;
+      pushAiMessage('user', `${escapeHtml(stu.name)} (${escapeHtml(stu.classId || '')})`);
+      if (aiChatState.pendingTeacherRound) {
+        const rId = aiChatState.pendingTeacherRound;
+        aiChatState.pendingTeacherRound = null;
+        pushAiMessage('ai', aiShowTeacherRoundResult(stu, rId));
+      } else {
+        const roundBtns = (state.rtsRounds || []).map(r =>
+          `<button onclick="aiSelectTeacherRound('${stu.id}', '${r.id}')" class="px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-[#004799] border border-blue-200 text-[11px] font-bold">${r.name}</button>`
+        ).join('') + `<button onclick="aiSelectTeacherRound('${stu.id}', 'ALL')" class="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-[11px] font-bold">All Rounds</button>`;
+        pushAiMessage('ai', `<div>Theek hai, <strong>${escapeHtml(stu.name)}</strong> (${escapeHtml(stu.classId)})! Kis Round ka test data dekhna hai?</div><div class="flex flex-wrap gap-1.5 mt-2">${roundBtns}</div>`);
+      }
+      render();
+      setTimeout(() => { const b = document.getElementById('ai-chat-messages'); if (b) b.scrollTop = b.scrollHeight; }, 30);
+    }
+
+    function aiSelectTeacherRound(studentId, roundId) {
+      const stu = (state.students || []).find(s => s.id === studentId);
+      if (!stu) return;
+      const rLabel = roundId === 'ALL' ? 'All Rounds' : ((state.rtsRounds || []).find(r => r.id === roundId)?.name || roundId);
+      pushAiMessage('user', `${escapeHtml(stu.name)} — ${escapeHtml(rLabel)}`);
+      pushAiMessage('ai', aiShowTeacherRoundResult(stu, roundId));
+      render();
+      setTimeout(() => { const b = document.getElementById('ai-chat-messages'); if (b) b.scrollTop = b.scrollHeight; }, 30);
+    }
+
+    function aiSelectTeacherClass(encodedTerm, cls) {
+      const term = decodeURIComponent(encodedTerm || '').toLowerCase();
+      pushAiMessage('user', escapeHtml(cls));
+      const students = state.students || [];
+      const exactMatches = students.filter(s =>
+        s.classId === cls &&
+        ((s.name || '').toLowerCase().includes(term) || (s.rollNo || '').toLowerCase() === term)
+      );
+      if (exactMatches.length === 1) {
+        const stu = exactMatches[0];
+        if (aiChatState.pendingTeacherRound) {
+          const rId = aiChatState.pendingTeacherRound;
+          aiChatState.pendingTeacherRound = null;
+          pushAiMessage('ai', aiShowTeacherRoundResult(stu, rId));
+        } else {
+          const roundBtns = (state.rtsRounds || []).map(r =>
+            `<button onclick="aiSelectTeacherRound('${stu.id}', '${r.id}')" class="px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-[#004799] border border-blue-200 text-[11px] font-bold">${r.name}</button>`
+          ).join('') + `<button onclick="aiSelectTeacherRound('${stu.id}', 'ALL')" class="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-[11px] font-bold">All Rounds</button>`;
+          pushAiMessage('ai', `<div>Theek hai, <strong>${escapeHtml(stu.name)}</strong> (${escapeHtml(stu.classId)}) mil gaye! Kis Round ka test data dekhna hai?</div><div class="flex flex-wrap gap-1.5 mt-2">${roundBtns}</div>`);
+        }
+      } else if (exactMatches.length > 1) {
+        const btns = exactMatches.map(s =>
+          `<button onclick="aiSelectTeacherRoundPrompt('${s.id}')" class="px-2.5 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-[11px] font-bold">${escapeHtml(s.name)} — ${escapeHtml(s.classId)}</button>`
+        ).join('');
+        pushAiMessage('ai', `<div>Is class mein is naam ke ${exactMatches.length} students hain — kis student ka result dekhna hai?</div><div class="flex flex-wrap gap-1.5 mt-2">${btns}</div>`);
+      } else {
+        pushAiMessage('ai', `Is class mein "${escapeHtml(term)}" naam ka koi student nahi mila.`);
+      }
+      render();
+      setTimeout(() => { const b = document.getElementById('ai-chat-messages'); if (b) b.scrollTop = b.scrollHeight; }, 30);
     }
 
     function aiDoneBadge(title) {
