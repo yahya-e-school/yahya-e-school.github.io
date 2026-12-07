@@ -420,7 +420,7 @@
   </div>
 
   <!-- Toast Container -->
-  <div id="toast-container" class="fixed top-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0"></div>
+  <div id="toast-container" class="fixed top-4 right-4 z-[60] flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0 transition-all duration-200"></div>
 
   <!-- Modal Container -->
   <div id="modal-backdrop" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-40 hidden items-center justify-center p-4">
@@ -430,7 +430,7 @@
   </div>
 
   <!-- App Root -->
-  <div id="testing-notice-banner" class="sticky top-0 z-50 px-3 py-2 flex justify-center pointer-events-none">
+  <div id="testing-notice-banner" class="sticky top-0 z-30 px-3 py-2 flex justify-center pointer-events-none">
     <div id="testing-banner-card" class="testing-banner-3d pointer-events-auto inline-flex items-center gap-3 px-4 py-2 rounded-xl max-w-xl">
       <svg id="testing-banner-icon" class="w-5 h-5 text-red-200 shrink-0" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
         <path fill-rule="evenodd" d="M9.401 3.003c1.155-2 4.043-2 5.197 0l7.355 12.748c1.154 2-.29 4.5-2.599 4.5H4.645c-2.309 0-3.752-2.5-2.598-4.5L9.4 3.003zM12 8.25a.75.75 0 01.75.75v3.75a.75.75 0 01-1.5 0V9a.75.75 0 01.75-.75zm0 8.25a.75.75 0 100-1.5.75.75 0 000 1.5z" clip-rule="evenodd"/>
@@ -2269,11 +2269,11 @@
       let punctuality = '';
       let checkIn = '—';
 
-      if (statusOverride === 'AUTO_QR') {
-        const evalRes = evaluatePunctuality(sched, timeHHMM);
+      if (statusOverride === 'AUTO_QR' || statusOverride === 'AUTO_TIME') {
+        const evalRes = evaluatePunctuality(sched, timeHHMM || sched);
         status = evalRes.status;
         punctuality = evalRes.punctuality;
-        checkIn = formatTime12h(timeHHMM);
+        checkIn = formatTime12h(timeHHMM || sched);
       } else if (statusOverride === 'Present') {
         punctuality = 'On Time';
         checkIn = timeHHMM ? formatTime12h(timeHHMM) : formatTime12h(sched);
@@ -2327,6 +2327,8 @@
           }
         } else {
           existing.checkIn = checkIn;
+          if (options.checkOutHHMM) existing.checkOut = formatTime12h(options.checkOutHHMM);
+          else if (options.clearCheckOut) existing.checkOut = '—';
           existing.method = methodLabel;
           existing.status = status;
           existing.punctuality = punctuality;
@@ -2356,7 +2358,7 @@
             date: dateStr,
             day: new Date(dateStr + 'T00:00:00').toLocaleDateString('en-US', { weekday: 'short' }),
             checkIn,
-            checkOut: '—',
+            checkOut: options.checkOutHHMM ? formatTime12h(options.checkOutHHMM) : '—',
             earlyLeave: false,
             earlyLeaveDed: 0,
             method: methodLabel,
@@ -2620,13 +2622,24 @@
       const iconEl = document.getElementById('testing-banner-icon');
       const bStyle = BANNER_STYLE_PRESETS[s.bannerStyle] || BANNER_STYLE_PRESETS.red;
 
+      const toastEl = document.getElementById('toast-container');
+      const showBannerNow = !isMainPublicLogin && !isCreatorRole && s.showBanner;
       if (bannerEl) {
-        if (!isMainPublicLogin && !isCreatorRole && s.showBanner) {
+        if (showBannerNow) {
           bannerEl.classList.remove('hidden');
           bannerEl.style.display = '';
         } else {
           bannerEl.classList.add('hidden');
           bannerEl.style.display = 'none';
+        }
+      }
+      if (toastEl) {
+        if (showBannerNow) {
+          toastEl.classList.remove('top-4');
+          toastEl.classList.add('top-[72px]');
+        } else {
+          toastEl.classList.remove('top-[72px]');
+          toastEl.classList.add('top-4');
         }
       }
       if (cardEl) {
@@ -2675,8 +2688,13 @@
       return `ACHIEVERS-TEACHER:${teacher.id}:${slot}`;
     }
 
+    function canScanVerifyIdCard() {
+      return !!(state.currentUser && (state.currentUser.role === 'superadmin' || state.currentUser.role === 'admin' || state.currentUser.viaAdmin));
+    }
+
     function getIdCardQRPayload(role, entityId) {
-      return `YAHYA-ID:${role === 'teacher' ? 'TEACHER' : 'STUDENT'}:${entityId}`;
+      const instId = activeInstituteId || 'default';
+      return `YAHYA-ID:${instId}:${role === 'teacher' ? 'TEACHER' : 'STUDENT'}:${entityId}`;
     }
 
     function generateIdCardQRDataURL(role, entityId) {
@@ -2693,28 +2711,68 @@
     }
 
     function resolveVerifiedIdCard(rawPayload) {
+      if (!canScanVerifyIdCard()) {
+        return { denied: true, reason: 'Access Denied: Only the Institute Admin or Creator Admin can open ID Card profiles.' };
+      }
+      const isCreator = state.currentUser && state.currentUser.role === 'superadmin';
       const val = String(rawPayload || '').trim();
-      if (!val.startsWith('YAHYA-ID:')) return null;
-      const parts = val.split(':');
-      if (parts.length < 3) return null;
-      const kind = parts[1];
-      const targetId = parts.slice(2).join(':');
-      if (kind === 'TEACHER') {
-        const tch = (state.teachers || []).find(t => t.id === targetId);
-        return tch ? { kind: 'teacher', entity: tch } : null;
+      if (!val) return null;
+      if (val.startsWith('YAHYA-ID:')) {
+        const parts = val.split(':');
+        let qrInstId = '';
+        let kind = '';
+        let targetId = '';
+        if (parts.length >= 4 && (parts[2] === 'TEACHER' || parts[2] === 'STUDENT')) {
+          qrInstId = parts[1];
+          kind = parts[2];
+          targetId = parts.slice(3).join(':');
+          if (!isCreator && qrInstId && qrInstId !== activeInstituteId) {
+            return { denied: true, reason: 'Institute Mismatch: This ID Card belongs to another institute and cannot be opened here.' };
+          }
+        } else if (parts.length >= 3) {
+          kind = parts[1];
+          targetId = parts.slice(2).join(':');
+        } else {
+          return null;
+        }
+        if (kind === 'TEACHER') {
+          const tch = (state.teachers || []).find(t => t.id === targetId);
+          if (tch && !isCreator && tch.instituteId && tch.instituteId !== activeInstituteId) {
+            return { denied: true, reason: 'Institute Mismatch: Teacher does not belong to this institute.' };
+          }
+          return tch ? { kind: 'teacher', entity: tch } : null;
+        }
+        if (kind === 'STUDENT') {
+          const stu = (state.students || []).find(s => s.id === targetId);
+          if (stu && !isCreator && stu.instituteId && stu.instituteId !== activeInstituteId) {
+            return { denied: true, reason: 'Institute Mismatch: Student does not belong to this institute.' };
+          }
+          return stu ? { kind: 'student', entity: stu } : null;
+        }
+        return null;
       }
-      if (kind === 'STUDENT') {
-        const stu = (state.students || []).find(s => s.id === targetId);
-        return stu ? { kind: 'student', entity: stu } : null;
-      }
+      const tchMatch = (state.teachers || []).find(t =>
+        (String(getTeacherTelId(t)) === val || String(t.id || '').toUpperCase() === val.toUpperCase()) &&
+        (isCreator || !t.instituteId || t.instituteId === activeInstituteId)
+      );
+      if (tchMatch) return { kind: 'teacher', entity: tchMatch };
+      const stuMatch = (state.students || []).find(s =>
+        (String(s.id || '').toUpperCase() === val.toUpperCase() || String(s.rollNo || '').toUpperCase() === val.toUpperCase()) &&
+        (isCreator || !s.instituteId || s.instituteId === activeInstituteId)
+      );
+      if (stuMatch) return { kind: 'student', entity: stuMatch };
       return null;
     }
 
     function openVerifiedIdCardScanResult(rawPayload) {
       const res = resolveVerifiedIdCard(rawPayload);
       const s = getSiteSettings();
+      if (res && res.denied) {
+        showToast(res.reason, 'error');
+        return;
+      }
       if (!res) {
-        showToast('Invalid or unregistered ID Card QR!', 'error');
+        showToast('Invalid or unregistered ID Card QR for this institute!', 'error');
         return;
       }
       if (res.kind === 'teacher') {
@@ -2742,8 +2800,22 @@
                 </div>
               </div>
             </div>
+            <div class="grid grid-cols-2 gap-2 text-xs">
+              <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+                <div class="text-[10px] text-slate-500 font-bold uppercase">Tel ID</div>
+                <div class="font-mono font-bold text-[#004799]">${escapeHtml(getTeacherTelId(t))}</div>
+              </div>
+              <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+                <div class="text-[10px] text-slate-500 font-bold uppercase">Scheduled Arrival</div>
+                <div class="font-mono font-bold text-slate-800">${formatTime12h(t.scheduledTime || '08:00')}</div>
+              </div>
+            </div>
+            <div class="flex flex-wrap gap-2 pt-1">
+              <button type="button" onclick="openEditTeacherModal('${t.id}')" class="flex-1 px-3 py-2 rounded-xl bg-[#004799] hover:bg-[#003575] text-white text-xs font-bold">Open Teacher Profile &amp; Salary</button>
+              <button type="button" onclick="openAdminManualAttendanceModal('${t.id}')" class="flex-1 px-3 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold">Attendance &amp; Timing</button>
+            </div>
             <div class="p-3 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-900 font-semibold">
-              ℹ️ Note: ID Card QR sirf Teacher ki identity aur salary verify karne ke liye hai—is se attendance mark nahi hoti. Attendance ke liye Admin "Scan Teacher QR" use karega.
+              ℹ️ Note: ID Card QR / Tel ID sirf Teacher ki profile aur identity verify karne ke liye hai—is se attendance mark nahi hoti. Attendance ke liye alag "Scan QR" button use karein.
             </div>
           </div>
         `);
@@ -2779,6 +2851,10 @@
     }
 
     function openVerifyIdCardQrModal() {
+      if (!canScanVerifyIdCard()) {
+        showToast('Only the Institute Admin or Creator Admin can verify ID Card QRs!', 'error');
+        return;
+      }
       openModal(`
         <div class="p-6 space-y-4">
           <div class="flex items-center justify-between border-b border-slate-100 pb-3">
@@ -2789,7 +2865,7 @@
             <button type="button" onclick="closeModal()" class="text-slate-400 hover:text-slate-600 text-lg">✕</button>
           </div>
           <form onsubmit="event.preventDefault(); openVerifiedIdCardScanResult(document.getElementById('verify-id-qr-input').value);" class="space-y-3">
-            <input id="verify-id-qr-input" type="text" required placeholder="e.g. YAHYA-ID:TEACHER:TCH-01" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-mono" />
+            <input id="verify-id-qr-input" type="text" required placeholder="ID Card QR, Tel ID (1001), ya Teacher ID (TCH-138)" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-mono" />
             <div class="flex justify-end gap-2">
               <button type="submit" class="px-4 py-2 rounded-xl bg-[#004799] text-white text-xs font-extrabold">Verify ID Card</button>
             </div>
@@ -3677,39 +3753,83 @@
       showToast('Admin Phone & Password updated!');
     }
 
+    function parse12hTo24h(str, fallback = '08:00') {
+      const m = String(str || '').trim().match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
+      if (!m) return fallback;
+      let hh = parseInt(m[1], 10);
+      const mm = m[2];
+      const ap = m[3].toUpperCase();
+      if (ap === 'PM' && hh < 12) hh += 12;
+      if (ap === 'AM' && hh === 12) hh = 0;
+      return `${String(hh).padStart(2, '0')}:${mm}`;
+    }
+
+    function onManualAttDateChange() {
+      const teacherId = document.getElementById('manual-att-teacher')?.value;
+      const dateVal = document.getElementById('manual-att-date')?.value;
+      const t = (state.teachers || []).find(x => x.id === teacherId);
+      if (!t || !dateVal) return;
+      const rec = (t.attendance || []).find(a => a.date === dateVal);
+      const timeEl = document.getElementById('manual-att-time');
+      const outEl = document.getElementById('manual-att-checkout');
+      const stEl = document.getElementById('manual-att-status');
+      const infoEl = document.getElementById('manual-att-existing-info');
+      if (rec) {
+        if (timeEl) timeEl.value = parse12hTo24h(rec.checkIn, t.scheduledTime || '08:00');
+        if (outEl) outEl.value = (rec.checkOut && rec.checkOut !== '—') ? parse12hTo24h(rec.checkOut, '') : '';
+        if (stEl) stEl.value = rec.status || 'AUTO_TIME';
+        if (infoEl) infoEl.innerHTML = `<span class="text-emerald-700 font-bold">Saved on ${dateVal}:</span> ${rec.status} • In: ${rec.checkIn || '—'}${rec.checkOut && rec.checkOut !== '—' ? ` • Out: ${rec.checkOut}` : ''}`;
+      } else {
+        if (timeEl) timeEl.value = t.scheduledTime || '08:00';
+        if (outEl) outEl.value = '';
+        if (stEl) stEl.value = 'AUTO_TIME';
+        if (infoEl) infoEl.innerHTML = `<span class="text-slate-500">No record saved yet for ${dateVal}.</span>`;
+      }
+    }
+
     function openAdminManualAttendanceModal(teacherId) {
       if (!state.teachers.length) { showToast('No teachers registered yet. Add a teacher first!', 'error'); return; }
       const t = state.teachers.find(x => x.id === teacherId) || state.teachers[0];
       const todayStr = getLocalTodayISO();
-      const todayRec = t.attendance.find(a => a.date === todayStr);
+      const todayRec = (t.attendance || []).find(a => a.date === todayStr);
+      const initIn = todayRec ? parse12hTo24h(todayRec.checkIn, t.scheduledTime || '08:00') : (t.scheduledTime || '08:00');
+      const initOut = (todayRec && todayRec.checkOut && todayRec.checkOut !== '—') ? parse12hTo24h(todayRec.checkOut, '') : '';
       openModal(`
         <form onsubmit="submitAdminManualAttendance(event)" class="p-6 space-y-4">
           <div class="flex items-center justify-between">
             <div>
-              <h3 class="font-bold text-slate-900">Override Teacher Date &amp; Time</h3>
-              <p class="text-xs text-slate-500">Full Admin control over any teacher's date, time &amp; status</p>
+              <h3 class="font-bold text-[#002F6C]">Teacher Attendance &amp; Timing</h3>
+              <p class="text-xs text-slate-500">Edit past or today's check-in/out time &amp; status (future dates blocked)</p>
             </div>
             <button type="button" onclick="closeModal()" class="text-slate-400 hover:text-slate-600 p-1"><i data-lucide="x" class="w-5 h-5"></i></button>
           </div>
           <div>
             <label class="block text-xs font-semibold text-slate-700 mb-1">Select Teacher</label>
-            <select id="manual-att-teacher" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-slate-50 font-semibold">
+            <select id="manual-att-teacher" onchange="onManualAttDateChange()" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-slate-50 font-semibold">
               ${state.teachers.map(tch => `<option value="${tch.id}" ${tch.id === t.id ? 'selected' : ''}>${tch.name} (Sched: ${formatTime12h(tch.scheduledTime || '08:00')})</option>`).join('')}
             </select>
           </div>
-          <div class="grid grid-cols-2 gap-3">
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
-              <label class="block text-xs font-semibold text-slate-700 mb-1">Date (Override)</label>
-              <input id="manual-att-date" type="date" value="${todayStr}" required class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm font-mono" />
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Date (Past / Today)</label>
+              <input id="manual-att-date" type="date" max="${todayStr}" value="${todayStr}" onchange="onManualAttDateChange()" required class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm font-mono" />
             </div>
             <div>
               <label class="block text-xs font-semibold text-slate-700 mb-1">Check-In Time</label>
-              <input id="manual-att-time" type="time" value="08:00" required class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm font-mono" />
+              <input id="manual-att-time" type="time" value="${initIn}" required class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm font-mono" />
             </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Check-Out (Optional)</label>
+              <input id="manual-att-checkout" type="time" value="${initOut}" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm font-mono" />
+            </div>
+          </div>
+          <div id="manual-att-existing-info" class="px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs">
+            ${todayRec ? `<span class="text-emerald-700 font-bold">Saved on ${todayStr}:</span> ${todayRec.status} • In: ${todayRec.checkIn || '—'}${todayRec.checkOut && todayRec.checkOut !== '—' ? ` • Out: ${todayRec.checkOut}` : ''}` : `<span class="text-slate-500">No record saved yet for ${todayStr}.</span>`}
           </div>
           <div>
             <label class="block text-xs font-semibold text-slate-700 mb-1">Attendance Status</label>
             <select id="manual-att-status" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-slate-50 font-semibold">
+              <option value="AUTO_TIME" ${!todayRec ? 'selected' : ''}>Auto from Check-In Time (On Time / Late)</option>
               <option value="Present" ${todayRec?.status === 'Present' ? 'selected' : ''}>Present (On Time)</option>
               <option value="Late" ${todayRec?.status === 'Late' ? 'selected' : ''}>Late</option>
               <option value="Approved Leave" ${todayRec?.status === 'Approved Leave' ? 'selected' : ''}>Approved Leave (No Deduction)</option>
@@ -3719,7 +3839,7 @@
           </div>
           <div class="flex justify-end gap-2 pt-2">
             <button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600">Cancel</button>
-            <button type="submit" class="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold">Save Override</button>
+            <button type="submit" class="px-5 py-2 rounded-xl bg-[#004799] hover:bg-[#003575] text-white text-xs font-bold">Save Attendance &amp; Timing</button>
           </div>
         </form>
       `);
@@ -3729,13 +3849,21 @@
       e.preventDefault();
       const teacherId = document.getElementById('manual-att-teacher').value;
       const dateVal = document.getElementById('manual-att-date').value;
+      if (dateVal > getLocalTodayISO()) {
+        showToast('Future dates cannot be marked!', 'error');
+        return;
+      }
       const status = document.getElementById('manual-att-status').value;
       const timeVal = document.getElementById('manual-att-time').value;
+      const checkOutVal = document.getElementById('manual-att-checkout')?.value || '';
       const t = state.teachers.find(x => x.id === teacherId);
-      applyTeacherAttendanceRecord(teacherId, dateVal, timeVal, status, 'Admin Date/Time Override');
+      applyTeacherAttendanceRecord(teacherId, dateVal, timeVal, status, 'Admin Date/Time Update', {
+        checkOutHHMM: checkOutVal || undefined,
+        clearCheckOut: !checkOutVal
+      });
       closeModal();
       render();
-      showToast(`Overridden ${t.name} (${dateVal} @ ${formatTime12h(timeVal)}): ${status}`);
+      showToast(`Updated ${t.name} (${dateVal} @ ${formatTime12h(timeVal)})`);
     }
 
     function openQRScannerModal(teacherId) {
@@ -4820,9 +4948,14 @@
             </div>
           </div>
 
-          <div class="flex justify-end gap-2 pt-2">
-            <button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600">Cancel</button>
-            <button type="submit" class="px-5 py-2 rounded-xl bg-[#004799] hover:bg-[#003575] text-white text-xs font-bold">Save Teacher &amp; Salary</button>
+          <div class="flex flex-wrap items-center justify-between gap-2 pt-2">
+            <button type="button" onclick="openAdminManualAttendanceModal('${tch.id}')" class="px-3.5 py-2 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 text-xs font-bold">
+              🕒 Edit Attendance &amp; Timing
+            </button>
+            <div class="flex items-center gap-2">
+              <button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600">Cancel</button>
+              <button type="submit" class="px-5 py-2 rounded-xl bg-[#004799] hover:bg-[#003575] text-white text-xs font-bold">Save Teacher &amp; Salary</button>
+            </div>
           </div>
         </form>
       `);
@@ -7194,7 +7327,7 @@
                               <button onclick="openTeacherQRCardModal('${tch.id}')" class="px-2.5 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-bold flex items-center gap-1"><i data-lucide="qr-code" class="w-3.5 h-3.5"></i> QR Card</button>
                               <button onclick="openTeacherSalarySlipModal('${tch.id}')" class="px-2.5 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-[#004799] border border-indigo-200 text-xs font-bold flex items-center gap-1"><i data-lucide="file-text" class="w-3.5 h-3.5"></i> Salary Slip</button>
                               <button onclick="openEditTeacherPolicyModal('${tch.id}')" class="px-2.5 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-bold">Policy</button>
-                              <button onclick="openAdminManualAttendanceModal('${tch.id}')" class="px-2.5 py-1.5 rounded-lg bg-[#FFD100]/25 hover:bg-[#FFD100]/40 text-[#0A1630] border border-[#FFD100] text-xs font-bold">Override Date/Time</button>
+                              <button onclick="openAdminManualAttendanceModal('${tch.id}')" class="px-2.5 py-1.5 rounded-lg bg-[#FFD100]/25 hover:bg-[#FFD100]/40 text-[#0A1630] border border-[#FFD100] text-xs font-bold">Attendance / Timing</button>
                               <button onclick="openEditTeacherModal('${tch.id}')" class="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">Update</button>
                               <button onclick="loginAs('teacher', '${tch.id}')" class="px-2.5 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-[#004799] border border-blue-200 text-xs font-semibold">Open Portal</button>
                               <button onclick="confirmDeleteEntity('teacher', '${tch.id}')" class="px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-semibold">
