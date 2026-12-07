@@ -155,28 +155,56 @@
       animation: fadeSlideUp 0.24s cubic-bezier(0.22, 1, 0.36, 1);
     }
 
-    @page { size: A4 portrait; margin: 12mm; }
+    @page { size: A4 portrait; margin: 10mm; }
     @media print {
       html, body {
         background: #ffffff !important;
+        color: #0f172a !important;
         margin: 0 !important;
         padding: 0 !important;
+        height: auto !important;
+        min-height: 0 !important;
+        overflow: visible !important;
         -webkit-print-color-adjust: exact !important;
         print-color-adjust: exact !important;
       }
-      body > *:not(#print-root) {
+      /* When printing a dedicated voucher/report via triggerInPagePrint */
+      body.is-printing-root > *:not(#print-root) {
         display: none !important;
       }
-      #print-root {
+      body.is-printing-root #print-root {
         display: block !important;
+        visibility: visible !important;
         position: static !important;
         width: 100% !important;
+        height: auto !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        overflow: visible !important;
+        background: #ffffff !important;
+      }
+      /* When printing a normal page via browser Print / Save as PDF */
+      body:not(.is-printing-root) #print-root,
+      body:not(.is-printing-root) #academy-preloader,
+      body:not(.is-printing-root) #modal-root,
+      body:not(.is-printing-root) #toast-root,
+      body:not(.is-printing-root) #achi-ai-widget,
+      body:not(.is-printing-root) aside,
+      body:not(.is-printing-root) nav,
+      .no-print {
+        display: none !important;
+      }
+      body:not(.is-printing-root) #app,
+      body:not(.is-printing-root) main {
+        display: block !important;
+        visibility: visible !important;
+        position: static !important;
+        width: 100% !important;
+        height: auto !important;
+        overflow: visible !important;
         margin: 0 !important;
         padding: 0 !important;
         background: #ffffff !important;
-      }
-      .no-print {
-        display: none !important;
       }
     }
 
@@ -196,7 +224,7 @@
     button:active {
       transform: translateY(1.5px);
     }
-    #print-root, #print-root * { background-color: #ffffff !important; color: #0f172a !important; box-shadow: none !important; }
+    #print-root { background-color: #ffffff; color: #0f172a; }
   
     @keyframes achiBlink {
       0%, 42%, 50%, 92%, 100% { transform: scaleY(1); }
@@ -3188,7 +3216,7 @@
               <img src="${ACADEMY_LOGO_SRC}" alt="The Achiever's Academy Logo" class="w-16 h-16 rounded-xl bg-white p-1 object-contain shrink-0 shadow" />
               <div class="flex-1 min-w-0">
                 <h2 class="text-lg sm:text-xl font-extrabold tracking-wide uppercase text-white">The Achiever's Academy</h2>
-                <p class="text-xs font-semibold text-[#FFD100]">Empowering Minds, Shaping Futures • Regular Test System (RTS)</p>
+                <p class="text-xs font-semibold text-[#FFD100]">Everyone is an Achiever • Regular Test System (RTS)</p>
                 <p class="text-[11px] text-blue-100 mt-0.5">Haider Campus, Kareem Park, Lahore • Contact: 0323-7235498</p>
               </div>
               <div class="hidden sm:block text-right shrink-0">
@@ -3279,8 +3307,10 @@
       document.title = docTitle || prevTitle;
       printRoot.innerHTML = `<div class="p-2 bg-white">${contentHtml}</div>`;
       printRoot.classList.remove('hidden');
+      document.body.classList.add('is-printing-root');
 
       const cleanup = () => {
+        document.body.classList.remove('is-printing-root');
         printRoot.innerHTML = '';
         printRoot.classList.add('hidden');
         document.title = prevTitle;
@@ -3354,7 +3384,7 @@
               <img src="${ACADEMY_LOGO_SRC}" alt="The Achiever's Academy Logo" class="w-16 h-16 rounded-xl bg-white p-1 object-contain shrink-0 shadow" />
               <div class="flex-1 min-w-0">
                 <h2 class="text-lg sm:text-xl font-extrabold tracking-wide uppercase text-white">The Achiever's Academy</h2>
-                <p class="text-xs font-semibold text-[#FFD100]">Empowering Minds, Shaping Futures • Monthly Payroll &amp; Salary Voucher</p>
+                <p class="text-xs font-semibold text-[#FFD100]">Everyone is an Achiever • Monthly Payroll &amp; Salary Voucher</p>
                 <p class="text-[11px] text-blue-100 mt-0.5">Haider Campus, Kareem Park, Lahore • Contact: 0323-7235498</p>
               </div>
               <div class="hidden sm:block text-right shrink-0">

@@ -1,9 +1,11 @@
 {
   "name": "Yahya E-School AI Powered",
   "short_name": "Yahya E-School",
-  "description": "Yahya E-School AI Powered - Unified Multi-Institute Smart Campus & AI Portal",
-  "start_url": "/index.html",
+  "description": "Yahya E-School AI Powered \u2014 Unified Multi-Institute Smart Campus & AI Portal",
+  "start_url": "./index.html",
+  "scope": "./",
   "display": "standalone",
+  "orientation": "any",
   "background_color": "#09090B",
   "theme_color": "#09090B",
   "icons": [
@@ -11,16 +13,13 @@
       "src": "icon-192.png",
       "sizes": "192x192",
       "type": "image/png",
-      "purpose": "maskable"
+      "purpose": "any maskable"
     },
     {
       "src": "icon-512.png",
       "sizes": "512x512",
       "type": "image/png",
-      "purpose": "maskable"
+      "purpose": "any maskable"
     }
   ]
 }
-
-
-
