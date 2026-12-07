@@ -1464,6 +1464,7 @@
           let cls = 'bg-slate-100 text-slate-400';
           if (status === 'Present') cls = 'bg-emerald-500 text-white font-bold';
           else if (status === 'Absent') cls = 'bg-rose-500 text-white font-bold';
+          else if (status === 'Approved Leave') cls = 'bg-sky-600 text-white font-bold';
           else if (status === 'Leave' || status === 'Late') cls = 'bg-amber-500 text-white font-bold';
           else if (status === 'Sunday') cls = 'bg-slate-50 text-slate-300';
 
@@ -2280,6 +2281,9 @@
         const evalRes = evaluatePunctuality(sched, timeHHMM || '08:05');
         punctuality = evalRes.diffMins > 0 ? evalRes.punctuality : 'Late (Admin Marked)';
         checkIn = formatTime12h(timeHHMM || '08:05');
+      } else if (statusOverride === 'Approved Leave') {
+        punctuality = 'Approved (No Deduction)';
+        checkIn = '—';
       } else {
         punctuality = statusOverride;
         checkIn = '—';
@@ -2384,14 +2388,19 @@
         teacher.salaryLedger = build12MonthTeacherSalary(teacher.baseSalary || 0, { late: 0, leave: 0, tax: 0 });
       }
 
+      let prevMonthAdvance = 0;
       teacher.salaryLedger = teacher.salaryLedger.map((row, idx) => {
         const ym = `2026-${String(idx + 1).padStart(2, '0')}`;
         const mAtt = att.filter(a => (a.date || '').startsWith(ym));
-        if (row.status === 'No Data' && mAtt.length === 0 && (Number(row.bonus) || 0) === 0 && (Number(row.taxWelfare) || 0) === 0) {
-          return { ...row, baseSalary: 0, bonus: 0, lateDed: 0, leaveDed: 0, taxWelfare: 0, totalDed: 0, net: 0, status: 'No Data' };
+        const advanceGiven = Math.max(0, Number(row.advanceGiven) || 0);
+        const prevAdvanceDed = idx > 0 ? prevMonthAdvance : Math.max(0, Number(row.prevAdvanceDed) || 0);
+        prevMonthAdvance = advanceGiven;
+        if (row.status === 'No Data' && mAtt.length === 0 && (Number(row.bonus) || 0) === 0 && (Number(row.taxWelfare) || 0) === 0 && advanceGiven === 0 && prevAdvanceDed === 0) {
+          return { ...row, baseSalary: 0, bonus: 0, advanceGiven: 0, prevAdvanceDed: 0, lateDed: 0, leaveDed: 0, taxWelfare: 0, totalDed: 0, net: 0, status: 'No Data' };
         }
         const mLates = mAtt.filter(a => a.status === 'Late').length;
         const mLeaves = mAtt.filter(a => a.status === 'Leave' || a.status === 'Absent').length;
+      const mApprovedLeaves = mAtt.filter(a => a.status === 'Approved Leave').length;
         const convertedLeaves = Math.floor(mLates / latesPerLeave);
         const lateDed = convertedLeaves * dedPerLeave;
         const leaveDed = mLeaves * dedPerLeave;
@@ -2399,10 +2408,16 @@
         const bonus = Number(row.bonus) || 0;
         const taxWelfare = Number(row.taxWelfare) || 0;
         const earlyDed = mAtt.reduce((s, a) => s + (Number(a.earlyLeaveDed) || 0), 0);
-        const totalDed = lateDed + leaveDed + earlyDed + taxWelfare;
-        const net = Math.max(0, baseSalary + bonus - totalDed);
+        const totalDed = lateDed + leaveDed + earlyDed + taxWelfare + prevAdvanceDed;
+        const net = Math.max(0, baseSalary + bonus + advanceGiven - totalDed);
         const status = row.status === 'No Data' ? 'Pending' : row.status;
-        return { ...row, baseSalary, lateDed, leaveDed, totalDed, net, status };
+        const paidAmount = status === 'Paid'
+          ? net
+          : status === 'Partial'
+            ? Math.min(net, Math.max(0, Number(row.paidAmount) || 0))
+            : 0;
+        const remaining = Math.max(0, net - paidAmount);
+        return { ...row, baseSalary, advanceGiven, prevAdvanceDed, lateDed, leaveDed, totalDed, net, paidAmount, remaining, status };
       });
 
       const activeDate = (att[0] && att[0].date) ? att[0].date : getLocalTodayISO();
@@ -3277,7 +3292,7 @@
           </div>
 
           <div id="grand-result-card-sheet" class="relative bg-white border-2 border-[#002F6C] rounded-2xl overflow-hidden shadow-sm">
-            <img src="${getAcademyLogoSrc()}" alt="" style="position:absolute;top:54%;left:50%;transform:translate(-50%,-50%) rotate(-12deg);width:260px;height:260px;object-fit:contain;opacity:0.055;pointer-events:none;z-index:0;" />
+            <img src="${getAcademyLogoSrc()}" alt="" style="position:absolute;top:54%;left:50%;transform:translate(-50%,-50%);width:260px;height:260px;object-fit:contain;opacity:0.055;pointer-events:none;z-index:0;" />
             <!-- Academy Header -->
             <div class="bg-[#002F6C] text-white px-5 py-4 border-b-4 border-[#FFD100] flex items-center gap-4">
               <img src="${getAcademyLogoSrc()}" alt="Institute Logo" class="w-16 h-16 rounded-xl bg-white p-1 object-contain shrink-0 shadow" />
@@ -3446,11 +3461,20 @@
       const mPresent = mAtt.filter(a => a.status === 'Present').length;
       const mLates = mAtt.filter(a => a.status === 'Late').length;
       const mLeaves = mAtt.filter(a => a.status === 'Leave' || a.status === 'Absent').length;
+      const mApprovedLeaves = mAtt.filter(a => a.status === 'Approved Leave').length;
       const latesPerLeave = Math.max(1, Number(tch.latesPerLeave) || 3);
       const dedPerLeave = Math.max(0, Number(tch.deductionPerLeave ?? 1500));
       const convertedLeaves = Math.floor(mLates / latesPerLeave);
       const totalDedLeaves = convertedLeaves + mLeaves;
-      const grossTotal = (Number(row.baseSalary) || 0) + (Number(row.bonus) || 0);
+      const advanceGiven = Math.max(0, Number(row.advanceGiven) || 0);
+      const prevAdvanceDed = Math.max(0, Number(row.prevAdvanceDed) || 0);
+      const prevMonthLabel = mIdx > 0 ? (ALL_MONTHS_2026[mIdx - 1] || 'Previous Month') : 'Previous Month';
+      const isPaidStatus = row.status === 'Paid';
+      const isPartialStatus = row.status === 'Partial';
+      const netVal = Number(row.net) || 0;
+      const paidVal = isPaidStatus ? netVal : isPartialStatus ? Math.min(netVal, Math.max(0, Number(row.paidAmount) || 0)) : 0;
+      const remainingVal = Math.max(0, netVal - paidVal);
+      const grossTotal = (Number(row.baseSalary) || 0) + (Number(row.bonus) || 0) + advanceGiven;
 
       openModal(`
         <div class="p-5 sm:p-6 space-y-4 max-h-[92vh] overflow-y-auto">
@@ -3468,7 +3492,7 @@
           </div>
 
           <div id="teacher-salary-slip-sheet" class="relative bg-white border-2 border-[#002F6C] rounded-2xl overflow-hidden shadow-sm">
-            <img src="${getAcademyLogoSrc()}" alt="" style="position:absolute;top:54%;left:50%;transform:translate(-50%,-50%) rotate(-12deg);width:250px;height:250px;object-fit:contain;opacity:0.055;pointer-events:none;z-index:0;" />
+            <img src="${getAcademyLogoSrc()}" alt="" style="position:absolute;top:54%;left:50%;transform:translate(-50%,-50%);width:250px;height:250px;object-fit:contain;opacity:0.055;pointer-events:none;z-index:0;" />
             <!-- Header -->
             <div class="bg-[#002F6C] text-white px-5 py-4 border-b-4 border-[#FFD100] flex items-center gap-4">
               <img src="${getAcademyLogoSrc()}" alt="Institute Logo" class="w-16 h-16 rounded-xl bg-white p-1 object-contain shrink-0 shadow" />
@@ -3478,7 +3502,10 @@
                 <p class="text-[11px] text-blue-100 mt-0.5">Haider Campus, Kareem Park, Lahore • Contact: 0323-7235498</p>
               </div>
               <div class="hidden sm:block text-right shrink-0">
-                <span class="inline-block px-3 py-1 rounded-lg bg-[#FFD100] text-[#0A1630] text-[11px] font-extrabold uppercase tracking-wider">Monthly Salary Slip</span>
+                <div class="flex items-center justify-end gap-1.5">
+                  <span class="inline-block px-2.5 py-1 rounded-lg ${isPaidStatus ? 'bg-emerald-500 text-white' : isPartialStatus ? 'bg-amber-500 text-white' : 'bg-amber-400 text-slate-900'} text-[11px] font-extrabold uppercase tracking-wider">${isPaidStatus ? '✓ PAID' : isPartialStatus ? 'PARTIAL PAID' : 'PENDING'}</span>
+                  <span class="inline-block px-3 py-1 rounded-lg bg-[#FFD100] text-[#0A1630] text-[11px] font-extrabold uppercase tracking-wider">Monthly Salary Slip</span>
+                </div>
                 <div class="text-[11px] text-blue-100 mt-1 font-mono">Month: ${row.month} • ${getLocalTodayISO()}</div>
               </div>
             </div>
@@ -3521,12 +3548,22 @@
                     <td class="px-5 py-2.5 text-slate-700">Bonus / Extra Allowance</td>
                     <td class="px-5 py-2.5 text-right font-mono font-semibold text-slate-700">${formatPKR(row.bonus || 0)}</td>
                   </tr>
+                  ${advanceGiven > 0 ? `
+                  <tr>
+                    <td class="px-5 py-2.5 text-slate-700">Salary Advance <span class="text-[11px] text-slate-400">(Extra Issued)</span></td>
+                    <td class="px-5 py-2.5 text-right font-mono font-semibold text-slate-800">+ ${formatPKR(advanceGiven)}</td>
+                  </tr>` : ''}
+                  ${prevAdvanceDed > 0 ? `
+                  <tr class="bg-rose-50/70">
+                    <td class="px-5 py-2.5 font-semibold text-rose-900">Previous Month Advance Deduction <span class="text-xs text-rose-700">(Recovered from ${prevMonthLabel})</span></td>
+                    <td class="px-5 py-2.5 text-right font-mono font-bold text-rose-700">- ${formatPKR(prevAdvanceDed)}</td>
+                  </tr>` : ''}
                   <tr>
                     <td class="px-5 py-2.5 text-slate-700">Late Arrival Deduction <span class="text-xs text-slate-400">(${mLates} Lates = ${convertedLeaves} Leave × ${formatPKR(dedPerLeave)})</span></td>
                     <td class="px-5 py-2.5 text-right font-mono font-bold text-rose-700">- ${formatPKR(row.lateDed || 0)}</td>
                   </tr>
                   <tr>
-                    <td class="px-5 py-2.5 text-slate-700">Leave / Absent Deduction <span class="text-xs text-slate-400">(${mLeaves} Day${mLeaves === 1 ? '' : 's'} × ${formatPKR(dedPerLeave)})</span></td>
+                    <td class="px-5 py-2.5 text-slate-700">Leave / Absent Deduction <span class="text-xs text-slate-400">(${mLeaves} Day${mLeaves === 1 ? '' : 's'} × ${formatPKR(dedPerLeave)}${mApprovedLeaves > 0 ? ` • ${mApprovedLeaves} Approved Leave No Ded.` : ''})</span></td>
                     <td class="px-5 py-2.5 text-right font-mono font-bold text-rose-700">- ${formatPKR(row.leaveDed || 0)}</td>
                   </tr>
                   <tr>
@@ -3549,14 +3586,27 @@
                 <div class="text-base sm:text-lg font-extrabold text-rose-700 font-mono">${formatPKR(row.totalDed || 0)}</div>
               </div>
               <div class="text-xl font-extrabold text-[#002F6C]">=</div>
-              <div class="flex-1 min-w-[140px] px-4 py-2 rounded-xl bg-[#002F6C] text-white border-b-4 border-[#FFD100]">
-                <div class="text-[10px] font-bold uppercase text-[#FFD100]">Net Paid Salary</div>
-                <div class="text-lg sm:text-xl font-extrabold font-mono">${formatPKR(row.net || 0)}</div>
+              <div class="flex-1 min-w-[140px] px-4 py-2 rounded-xl ${isPaidStatus ? 'bg-[#002F6C]' : isPartialStatus ? 'bg-amber-700' : 'bg-slate-800'} text-white border-b-4 border-[#FFD100]">
+                <div class="text-[10px] font-bold uppercase text-[#FFD100]">${isPaidStatus ? 'Net Paid Salary' : isPartialStatus ? 'Paid / Remaining' : 'Net Payable Salary'}</div>
+                <div class="text-lg sm:text-xl font-extrabold font-mono">${isPartialStatus ? `${formatPKR(paidVal)}` : formatPKR(netVal)}</div>
+                ${isPartialStatus ? `<div class="text-[10px] font-semibold text-amber-100">Bal: ${formatPKR(remainingVal)} (of ${formatPKR(netVal)})</div>` : ''}
               </div>
             </div>
 
-            <div class="px-5 pb-3 text-[11px] text-slate-600">
-              <strong>Payment Confirmation:</strong> Received the net payable salary of <strong>${formatPKR(row.net || 0)}</strong> for <strong>${row.month}</strong> in full and final settlement.
+            ${advanceGiven > 0 ? `
+            <div class="px-5 pb-1.5 text-[9.5px] text-slate-400 italic">
+              Note: Extra advance of ${formatPKR(advanceGiven)} issued in ${row.month} (adjustable in next month).
+            </div>` : ''}
+
+            <div class="px-5 pb-3 text-[11px] text-slate-600 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <strong>Payment Confirmation:</strong> ${isPaidStatus
+                  ? `<span class="inline-block px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold mr-1">PAID</span> Received the net paid salary of <strong>${formatPKR(netVal)}</strong> for <strong>${row.month}</strong> in full and final settlement.`
+                  : isPartialStatus
+                    ? `<span class="inline-block px-2 py-0.5 rounded bg-amber-100 text-amber-800 font-bold mr-1">PARTIAL</span> Paid <strong>${formatPKR(paidVal)}</strong> out of <strong>${formatPKR(netVal)}</strong> for <strong>${row.month}</strong> — Remaining Balance: <strong>${formatPKR(remainingVal)}</strong>.`
+                    : `<span class="inline-block px-2 py-0.5 rounded bg-amber-100 text-amber-800 font-bold mr-1">PENDING</span> Net payable salary of <strong>${formatPKR(netVal)}</strong> for <strong>${row.month}</strong> (awaiting payment confirmation).`
+                }
+              </div>
             </div>
 
             <!-- Signatures -->
@@ -3662,8 +3712,9 @@
             <select id="manual-att-status" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-slate-50 font-semibold">
               <option value="Present" ${todayRec?.status === 'Present' ? 'selected' : ''}>Present (On Time)</option>
               <option value="Late" ${todayRec?.status === 'Late' ? 'selected' : ''}>Late</option>
-              <option value="Leave" ${todayRec?.status === 'Leave' ? 'selected' : ''}>Leave</option>
-              <option value="Absent" ${todayRec?.status === 'Absent' ? 'selected' : ''}>Absent</option>
+              <option value="Approved Leave" ${todayRec?.status === 'Approved Leave' ? 'selected' : ''}>Approved Leave (No Deduction)</option>
+              <option value="Leave" ${todayRec?.status === 'Leave' ? 'selected' : ''}>Leave (With Deduction)</option>
+              <option value="Absent" ${todayRec?.status === 'Absent' ? 'selected' : ''}>Absent (With Deduction)</option>
             </select>
           </div>
           <div class="flex justify-end gap-2 pt-2">
@@ -4602,30 +4653,54 @@
       const tch = state.teachers.find(x => x.id === teacherId);
       const sel = document.getElementById('edit-tch-sal-month');
       if (!tch || !sel) return;
+      recalculateTeacherPayroll(tch);
       const idx = Number(sel.value);
-      const row = (tch.salaryLedger && tch.salaryLedger[idx]) || { baseSalary: tch.baseSalary || 0, bonus: 0, taxWelfare: 1000, status: 'Pending' };
+      const row = (tch.salaryLedger && tch.salaryLedger[idx]) || { baseSalary: tch.baseSalary || 0, bonus: 0, advanceGiven: 0, prevAdvanceDed: 0, paidAmount: 0, taxWelfare: 1000, status: 'Pending' };
       const baseEl = document.getElementById('edit-tch-month-base');
       const bonusEl = document.getElementById('edit-tch-month-bonus');
+      const advEl = document.getElementById('edit-tch-month-advance');
+      const prevAdvEl = document.getElementById('edit-tch-prev-adv-auto');
       const taxEl = document.getElementById('edit-tch-month-tax');
       const stEl = document.getElementById('edit-tch-month-status');
+      const paidEl = document.getElementById('edit-tch-month-paid');
       if (baseEl) baseEl.value = row.baseSalary ?? tch.baseSalary ?? 0;
       if (bonusEl) bonusEl.value = row.bonus ?? 0;
+      if (advEl) advEl.value = row.advanceGiven ?? 0;
+      if (prevAdvEl) prevAdvEl.textContent = `- ${formatPKR(row.prevAdvanceDed || 0)}`;
       if (taxEl) taxEl.value = row.taxWelfare ?? 1000;
       if (stEl) stEl.value = row.status || 'Pending';
-      onEditTchSalLive(teacherId);
+      if (paidEl) paidEl.value = row.status === 'Paid' ? (row.net || 0) : (row.paidAmount || 0);
+      onEditTchSalLive(teacherId, false);
     }
 
-    function onEditTchSalLive(teacherId) {
+    function onEditTchSalLive(teacherId, statusChanged = false) {
       const tch = state.teachers.find(x => x.id === teacherId);
       const idx = Number(document.getElementById('edit-tch-sal-month')?.value || 0);
-      const row = (tch && tch.salaryLedger && tch.salaryLedger[idx]) || { lateDed: 0, leaveDed: 0 };
+      const row = (tch && tch.salaryLedger && tch.salaryLedger[idx]) || { lateDed: 0, leaveDed: 0, prevAdvanceDed: 0 };
       const base = Number(document.getElementById('edit-tch-month-base')?.value) || 0;
       const bonus = Number(document.getElementById('edit-tch-month-bonus')?.value) || 0;
+      const adv = Number(document.getElementById('edit-tch-month-advance')?.value) || 0;
       const tax = Number(document.getElementById('edit-tch-month-tax')?.value) || 0;
+      const prevAdv = Number(row.prevAdvanceDed) || 0;
       const attDed = (Number(row.lateDed) || 0) + (Number(row.leaveDed) || 0);
-      const net = Math.max(0, base + bonus - attDed - tax);
+      const net = Math.max(0, base + bonus + adv - attDed - tax - prevAdv);
+      const stEl = document.getElementById('edit-tch-month-status');
+      const paidEl = document.getElementById('edit-tch-month-paid');
+      const remEl = document.getElementById('edit-tch-remaining-auto');
+      const status = stEl ? stEl.value : 'Pending';
+      if (paidEl && statusChanged) {
+        if (status === 'Paid') paidEl.value = net;
+        else if (status === 'Pending') paidEl.value = 0;
+      }
+      const paidVal = status === 'Paid' ? net : status === 'Pending' ? 0 : Math.min(net, Math.max(0, Number(paidEl?.value) || 0));
+      const remVal = Math.max(0, net - paidVal);
+      if (remEl) remEl.textContent = formatPKR(remVal);
       const badge = document.getElementById('edit-tch-net-badge');
-      if (badge) badge.textContent = `Net Payable: ${formatPKR(net)}`;
+      if (badge) {
+        badge.textContent = status === 'Partial'
+          ? `Net: ${formatPKR(net)} • Bal: ${formatPKR(remVal)}`
+          : `Net Payable: ${formatPKR(net)}`;
+      }
     }
 
     function openEditTeacherModal(teacherId, preselectMonthIdx) {
@@ -4694,9 +4769,10 @@
               </div>
               <div>
                 <label class="block text-[11px] font-semibold text-slate-600 mb-1">Payment Status</label>
-                <select id="edit-tch-month-status" class="w-full px-2.5 py-2 rounded-xl border border-slate-200 text-xs font-bold bg-white">
-                  <option value="Pending" ${row.status !== 'Paid' ? 'selected' : ''}>Pending</option>
-                  <option value="Paid" ${row.status === 'Paid' ? 'selected' : ''}>Paid</option>
+                <select id="edit-tch-month-status" onchange="onEditTchSalLive('${tch.id}', true)" class="w-full px-2.5 py-2 rounded-xl border border-slate-200 text-xs font-bold bg-white">
+                  <option value="Pending" ${row.status !== 'Paid' && row.status !== 'Partial' ? 'selected' : ''}>Pending</option>
+                  <option value="Partial" ${row.status === 'Partial' ? 'selected' : ''}>Partial (Half / Installment)</option>
+                  <option value="Paid" ${row.status === 'Paid' ? 'selected' : ''}>Paid (Full)</option>
                 </select>
               </div>
               <div>
@@ -4716,6 +4792,30 @@
                 <div class="px-2.5 py-2 rounded-xl border border-slate-200 text-xs font-mono font-bold bg-slate-100 text-rose-700">
                   - ${formatPKR((Number(row.lateDed) || 0) + (Number(row.leaveDed) || 0))}
                 </div>
+              </div>
+              <div>
+                <label class="block text-[11px] font-semibold text-amber-800 mb-1">Salary Advance Given (PKR)</label>
+                <input id="edit-tch-month-advance" type="number" min="0" value="${row.advanceGiven || 0}" oninput="onEditTchSalLive('${tch.id}')" class="w-full px-2.5 py-2 rounded-xl border border-amber-300 bg-amber-50/50 text-xs font-mono" />
+                <p class="text-[10px] text-amber-700 mt-0.5">Extra paid; auto-deducts next month.</p>
+              </div>
+              <div>
+                <label class="block text-[11px] font-semibold text-rose-700 mb-1">Prev. Month Advance Ded. (Auto)</label>
+                <div id="edit-tch-prev-adv-auto" class="px-2.5 py-2 rounded-xl border border-rose-200 text-xs font-mono font-bold bg-rose-50 text-rose-700">
+                  - ${formatPKR(row.prevAdvanceDed || 0)}
+                </div>
+                <p class="text-[10px] text-slate-500 mt-0.5">Auto-deducted from last month's advance.</p>
+              </div>
+              <div>
+                <label class="block text-[11px] font-semibold text-emerald-800 mb-1">Amount Paid So Far (PKR)</label>
+                <input id="edit-tch-month-paid" type="number" min="0" value="${row.status === 'Paid' ? (row.net || 0) : (row.paidAmount || 0)}" oninput="document.getElementById('edit-tch-month-status').value = Number(this.value) > 0 ? 'Partial' : 'Pending'; onEditTchSalLive('${tch.id}', false)" class="w-full px-2.5 py-2 rounded-xl border border-emerald-300 bg-emerald-50/40 text-xs font-mono" />
+                <p class="text-[10px] text-emerald-700 mt-0.5">Enter partial amount paid (if not full).</p>
+              </div>
+              <div>
+                <label class="block text-[11px] font-semibold text-slate-600 mb-1">Remaining Balance (Auto)</label>
+                <div id="edit-tch-remaining-auto" class="px-2.5 py-2 rounded-xl border border-slate-200 text-xs font-mono font-bold bg-slate-100 text-slate-800">
+                  ${formatPKR(row.status === 'Paid' ? 0 : Math.max(0, (row.net || 0) - (row.paidAmount || 0)))}
+                </div>
+                <p class="text-[10px] text-slate-500 mt-0.5">Remaining salary to be paid.</p>
               </div>
             </div>
           </div>
@@ -4760,8 +4860,13 @@
       if (Array.isArray(tch.salaryLedger) && tch.salaryLedger[mIdx]) {
         tch.salaryLedger[mIdx].baseSalary = Math.max(0, Number(document.getElementById('edit-tch-month-base').value) || 0);
         tch.salaryLedger[mIdx].bonus = Math.max(0, Number(document.getElementById('edit-tch-month-bonus').value) || 0);
+        tch.salaryLedger[mIdx].advanceGiven = Math.max(0, Number(document.getElementById('edit-tch-month-advance')?.value) || 0);
         tch.salaryLedger[mIdx].taxWelfare = Math.max(0, Number(document.getElementById('edit-tch-month-tax').value) || 0);
         tch.salaryLedger[mIdx].status = document.getElementById('edit-tch-month-status').value || 'Pending';
+        tch.salaryLedger[mIdx].paidAmount = Math.max(0, Number(document.getElementById('edit-tch-month-paid')?.value) || 0);
+        if ((tch.salaryLedger[mIdx].status === 'Paid' || tch.salaryLedger[mIdx].status === 'Partial') && !tch.salaryLedger[mIdx].paidAt) {
+          tch.salaryLedger[mIdx].paidAt = Date.now();
+        }
       }
       recalculateTeacherPayroll(tch);
       saveState();
@@ -8532,7 +8637,7 @@
 
       const buildCopyHtml = (copyTitle) => `
         <div class="challan-copy" style="position:relative;flex:1;background:#FFFFFF;border:2px solid ${pal.borderHex};border-radius:12px;padding:14px 16px;overflow:hidden;display:flex;flex-direction:column;justify-content:space-between;">
-          <img src="${logoSrc}" alt="" style="position:absolute;top:52%;left:50%;transform:translate(-50%,-50%) rotate(-12deg);width:210px;height:210px;object-fit:contain;opacity:0.065;pointer-events:none;z-index:0;" />
+          <img src="${logoSrc}" alt="" style="position:absolute;top:52%;left:50%;transform:translate(-50%,-50%);width:210px;height:210px;object-fit:contain;opacity:0.065;pointer-events:none;z-index:0;" />
           <div style="position:relative;z-index:1;">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border-radius:10px;background:${pal.headerGrad};border-bottom:3px solid ${pal.accentHex};color:#FFFFFF;margin-bottom:10px;">
               <div style="display:flex;align-items:center;gap:10px;">
@@ -9617,6 +9722,8 @@
                   ${(teacher.attendance || []).map(a => {
                     const badge = a.status === 'Present'
                       ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                      : a.status === 'Approved Leave'
+                      ? 'bg-sky-50 text-sky-700 border-sky-200'
                       : a.status === 'Late' || a.status === 'Leave'
                       ? 'bg-amber-50 text-amber-700 border-amber-200'
                       : 'bg-rose-50 text-rose-700 border-rose-200';
