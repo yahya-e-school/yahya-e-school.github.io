@@ -946,6 +946,7 @@
         whatsappAlertLog: state.whatsappAlertLog || [],
         subscriptionPlans: state.subscriptionPlans || null,
         subscriptions: state.subscriptions || [],
+        siteSettings: state.siteSettings || null,
         updatedAt: Date.now()
       };
     }
@@ -974,6 +975,9 @@
       if (Array.isArray(data.whatsappAlertLog)) state.whatsappAlertLog = data.whatsappAlertLog;
       if (data.subscriptionPlans) state.subscriptionPlans = data.subscriptionPlans;
       if (Array.isArray(data.subscriptions)) state.subscriptions = data.subscriptions;
+      if (data.siteSettings && typeof data.siteSettings === 'object') {
+        state.siteSettings = { ...(state.siteSettings || {}), ...data.siteSettings };
+      }
       try {
         localStorage.setItem(getInstituteStorageKey(activeInstituteId), JSON.stringify(state));
       } catch (e) {}
@@ -2558,39 +2562,64 @@
       }
     };
 
+    function isPrimaryAchieversInstitute() {
+      return activeInstituteId === DEFAULT_INST_ID || activeInstituteId === 'achievers_academy' || activeInstituteId === 'default';
+    }
+
     function getSiteSettings() {
+      const isPrimary = isPrimaryAchieversInstitute();
+      const activeInst = (typeof getActiveInstitute === 'function') ? getActiveInstitute() : null;
       const defaults = {
         showBanner: true,
         bannerTitle: 'This website is under testing',
         bannerSubtitle: '(It may contain some errors)',
         bannerStyle: 'red',
-        academyName: "The Achiever's Academy",
-        academyTagline: 'Everyone Is An Achiever',
-        academyAddress: 'Haider Campus, Kareem Park, Lahore',
-        academyPhone: '',
-        footerNote: 'Powered by Yahya e-School',
+        academyName: isPrimary ? "The Achiever's Academy" : ((activeInst && activeInst.name) || 'Institute Portal'),
+        academyTagline: isPrimary ? 'Everyone Is An Achiever' : ((activeInst && activeInst.campus) || ((typeof getCreatorSettings === 'function' && getCreatorSettings().defaultTagline) || 'Academic Management Portal')),
+        academyAddress: isPrimary ? 'Haider Campus, Kareem Park, Lahore' : ((activeInst && activeInst.campus) || ''),
+        academyPhone: isPrimary ? '0323-7235498' : ((activeInst && activeInst.phone) || ''),
+        footerNote: (typeof getCreatorSettings === 'function' && getCreatorSettings().defaultFooterNote) || 'Powered by Yahya e-School',
         aiInstituteDescription: 'We focus on quality education, weekly RTS testing, regular parent updates, and disciplined academic growth.',
-        academicSession: '2026-2027',
-        passPercentage: 40,
-        feeDueDay: 10,
+        academicSession: (typeof getCreatorSettings === 'function' && getCreatorSettings().defaultAcademicSession) || '2026-2027',
+        passPercentage: Number((typeof getCreatorSettings === 'function' && getCreatorSettings().defaultPassPercentage) ?? 40),
+        feeDueDay: Number((typeof getCreatorSettings === 'function' && getCreatorSettings().defaultFeeDueDay) ?? 10),
         feeLateFine: 0,
         customLogoDataUrl: '',
         themePreset: 'royal-blue',
-        leaveExpiryDays: 14,
-        activityExpiryDays: 90,
-        noticesExpiryDays: 30,
-        defaultCheckInTime: '08:00',
-        defaultCheckOutTime: '14:00',
-        defaultLateDeduction: 200,
-        defaultEarlyLeaveDeduction: 300,
-        showAchiAi: true
+        leaveExpiryDays: Number((typeof getCreatorSettings === 'function' && getCreatorSettings().defaultLeaveExpiryDays) ?? 14),
+        activityExpiryDays: Number((typeof getCreatorSettings === 'function' && getCreatorSettings().defaultActivityExpiryDays) ?? 90),
+        noticesExpiryDays: Number((typeof getCreatorSettings === 'function' && getCreatorSettings().defaultNoticesExpiryDays) ?? 30),
+        defaultCheckInTime: (typeof getCreatorSettings === 'function' && getCreatorSettings().defaultCheckInTime) || '08:00',
+        defaultCheckOutTime: (typeof getCreatorSettings === 'function' && getCreatorSettings().defaultCheckOutTime) || '14:00',
+        defaultLateDeduction: Number((typeof getCreatorSettings === 'function' && getCreatorSettings().defaultLateDeduction) ?? 200),
+        defaultEarlyLeaveDeduction: Number((typeof getCreatorSettings === 'function' && getCreatorSettings().defaultEarlyLeaveDeduction) ?? 300),
+        showAchiAi: (typeof getCreatorSettings === 'function' && getCreatorSettings().globalShowAchiAi === false) ? false : true
       };
       const saved = (typeof state !== 'undefined' && state && state.siteSettings) ? state.siteSettings : {};
-      return {
+      const merged = {
         ...defaults,
         ...saved,
         showBanner: saved.showBanner !== undefined ? Boolean(saved.showBanner) : defaults.showBanner
       };
+      if (!isPrimary) {
+        if (!saved.academyName || saved.academyName === "The Achiever's Academy") merged.academyName = defaults.academyName;
+        if (!saved.academyTagline || saved.academyTagline === 'Everyone Is An Achiever') merged.academyTagline = defaults.academyTagline;
+        if (!saved.academyAddress || saved.academyAddress === 'Haider Campus, Kareem Park, Lahore') merged.academyAddress = defaults.academyAddress;
+        if (!saved.academyPhone) merged.academyPhone = defaults.academyPhone;
+      }
+      return merged;
+    }
+
+    function getBrandInfo() {
+      const s = getSiteSettings();
+      const activeInst = (typeof getActiveInstitute === 'function') ? getActiveInstitute() : null;
+      const isPrimary = isPrimaryAchieversInstitute();
+      const name = s.academyName || (activeInst && activeInst.name) || (isPrimary ? "The Achiever's Academy" : 'Institute Portal');
+      const tagline = s.academyTagline || (activeInst && activeInst.campus) || (isPrimary ? 'Everyone Is An Achiever' : 'Academic Management Portal');
+      const address = s.academyAddress || (activeInst && activeInst.campus) || (isPrimary ? 'Haider Campus, Kareem Park, Lahore' : '');
+      const phone = s.academyPhone || (activeInst && activeInst.phone) || (isPrimary ? '0323-7235498' : '');
+      const contactLine = [address, phone ? `Contact: ${phone}` : ''].filter(Boolean).join(' • ');
+      return { name, tagline, address, phone, contactLine };
     }
 
     function ensureSiteSettings() {
@@ -2600,14 +2629,53 @@
       return state.siteSettings;
     }
 
+    function buildNeutralInstituteLogoSvg(name, primaryHex = '#1E293B', accentHex = '#FBBF24') {
+      const words = String(name || 'School').trim().split(/\s+/).filter(Boolean);
+      const initials = (words.length >= 2 ? (words[0][0] + words[1][0]) : (words[0] || 'IS').slice(0, 2)).toUpperCase().replace(/[^A-Z0-9]/g, '') || 'IS';
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120"><circle cx="60" cy="60" r="56" fill="${primaryHex}" stroke="${accentHex}" stroke-width="6"/><text x="60" y="72" text-anchor="middle" font-family="Arial,sans-serif" font-size="42" font-weight="800" fill="${accentHex}">${initials}</text></svg>`;
+      return 'data:image/svg+xml;utf8,' + encodeURIComponent(svg);
+    }
+
+    function shiftHexColor(hex, factor = 0.7) {
+      const clean = String(hex || '#1E3A8A').replace('#', '');
+      if (!/^[0-9a-fA-F]{6}$/.test(clean)) return '#0F172A';
+      const r = Math.max(0, Math.min(255, Math.round(parseInt(clean.slice(0, 2), 16) * factor)));
+      const g = Math.max(0, Math.min(255, Math.round(parseInt(clean.slice(2, 4), 16) * factor)));
+      const b = Math.max(0, Math.min(255, Math.round(parseInt(clean.slice(4, 6), 16) * factor)));
+      return '#' + [r, g, b].map(v => v.toString(16).padStart(2, '0')).join('');
+    }
+
     function getAcademyLogoSrc() {
       const s = getSiteSettings();
-      return (s.customLogoDataUrl && String(s.customLogoDataUrl).startsWith('data:image/'))
-        ? s.customLogoDataUrl
-        : ACADEMY_LOGO_SRC;
+      if (s.customLogoDataUrl && String(s.customLogoDataUrl).startsWith('data:image/')) {
+        return s.customLogoDataUrl;
+      }
+      if (isPrimaryAchieversInstitute()) return ACADEMY_LOGO_SRC;
+      const pal = getThemePalette(s.themePreset);
+      return buildNeutralInstituteLogoSvg(s.academyName || 'Institute', pal.swatchA || '#1E293B', pal.accentHex || '#FBBF24');
     }
 
     function getThemePalette(presetId) {
+      if (presetId === 'custom') {
+        const s = getSiteSettings();
+        const p = s.customPrimaryColor || '#1E3A8A';
+        const a = s.customAccentColor || '#FBBF24';
+        const dark = shiftHexColor(p, 0.62);
+        const darker = shiftHexColor(p, 0.42);
+        return {
+          id: 'custom',
+          name: 'Custom Color Wheel',
+          desc: 'Custom Primary & Accent Combination',
+          swatchA: p,
+          swatchB: a,
+          loginBg: `linear-gradient(155deg, ${darker} 0%, ${p} 55%, ${dark} 100%)`,
+          headerGrad: `linear-gradient(160deg, ${p} 0%, ${dark} 100%)`,
+          sidebarGrad: `linear-gradient(180deg, ${p} 0%, ${darker} 100%)`,
+          buttonGrad: `linear-gradient(135deg, ${p}, ${dark})`,
+          accentHex: a,
+          borderHex: a
+        };
+      }
       return SITE_THEME_PRESETS[presetId] || SITE_THEME_PRESETS['royal-blue'];
     }
 
@@ -2623,7 +2691,9 @@
       const bStyle = BANNER_STYLE_PRESETS[s.bannerStyle] || BANNER_STYLE_PRESETS.red;
 
       const toastEl = document.getElementById('toast-container');
-      const showBannerNow = !isMainPublicLogin && !isCreatorRole && s.showBanner;
+      const cCfgDom = (typeof getCreatorSettings === 'function') ? getCreatorSettings() : {};
+      const globalTestingEnabled = cCfgDom.globalShowTestingBanner !== false;
+      const showBannerNow = !isMainPublicLogin && !isCreatorRole && globalTestingEnabled && s.showBanner;
       if (bannerEl) {
         if (showBannerNow) {
           bannerEl.classList.remove('hidden');
@@ -2647,11 +2717,13 @@
         cardEl.style.borderColor = bStyle.border;
         cardEl.style.boxShadow = bStyle.shadow;
       }
-      if (titleEl) titleEl.textContent = s.bannerTitle || 'Announcement';
+      const resolvedBannerTitle = cCfgDom.globalTestingBannerText || s.bannerTitle || 'This website is under testing';
+      const resolvedBannerSub = (cCfgDom.globalTestingBannerSubtext !== undefined && cCfgDom.globalTestingBannerSubtext !== '') ? cCfgDom.globalTestingBannerSubtext : (s.bannerSubtitle || '');
+      if (titleEl) titleEl.textContent = resolvedBannerTitle;
       if (subEl) {
-        subEl.textContent = s.bannerSubtitle || '';
+        subEl.textContent = resolvedBannerSub;
         subEl.style.color = bStyle.subColor;
-        subEl.style.display = s.bannerSubtitle ? '' : 'none';
+        subEl.style.display = resolvedBannerSub ? '' : 'none';
       }
       if (iconEl) iconEl.style.color = bStyle.subColor;
 
@@ -3010,7 +3082,7 @@
             <button type="button" onclick="closeModal()" class="text-slate-400 hover:text-slate-600 p-1"><i data-lucide="x" class="w-5 h-5"></i></button>
           </div>
           <div class="p-5 rounded-2xl border-2 border-[#004799] bg-gradient-to-b from-slate-50 to-white text-center space-y-3">
-            <div class="text-xs font-extrabold tracking-widest uppercase text-[#004799]">The Achiever's Academy</div>
+            <div class="text-xs font-extrabold tracking-widest uppercase text-[#004799]">${escapeHtml(getBrandInfo().name)}</div>
             <div>
               <div class="text-lg font-extrabold text-slate-900">${tch.name}</div>
               <div class="text-xs text-slate-500">${tch.designation || 'Teacher'} • ID: <span class="font-mono font-bold">${tch.id}</span> • Tel ID: <span class="font-mono font-extrabold text-[#004799]">${getTeacherTelId(tch)}</span></div>
@@ -3057,7 +3129,7 @@
         ctx.fillStyle = '#ffffff';
         ctx.font = 'bold 20px Inter, sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText("THE ACHIEVER'S ACADEMY", 230, 42);
+        ctx.fillText(String(getBrandInfo().name || 'INSTITUTE').toUpperCase().slice(0, 32), 230, 42);
         ctx.font = '13px Inter, sans-serif';
         ctx.fillStyle = '#dbeafe';
         ctx.fillText('Official Teacher Attendance QR Card', 230, 68);
@@ -3373,9 +3445,9 @@
             <div class="bg-[#002F6C] text-white px-5 py-4 border-b-4 border-[#FFD100] flex items-center gap-4">
               <img src="${getAcademyLogoSrc()}" alt="Institute Logo" class="w-16 h-16 rounded-xl bg-white p-1 object-contain shrink-0 shadow" />
               <div class="flex-1 min-w-0">
-                <h2 class="text-lg sm:text-xl font-extrabold tracking-wide uppercase text-white">The Achiever's Academy</h2>
-                <p class="text-xs font-semibold text-[#FFD100]">Everyone is an Achiever • Regular Test System (RTS)</p>
-                <p class="text-[11px] text-blue-100 mt-0.5">Haider Campus, Kareem Park, Lahore • Contact: 0323-7235498</p>
+                <h2 class="text-lg sm:text-xl font-extrabold tracking-wide uppercase text-white">${escapeHtml(getBrandInfo().name)}</h2>
+                <p class="text-xs font-semibold text-[#FFD100]">${escapeHtml(getBrandInfo().tagline)} • Regular Test System (RTS)</p>
+                <p class="text-[11px] text-blue-100 mt-0.5">${escapeHtml(getBrandInfo().contactLine || 'Official Academic Record')}</p>
               </div>
               <div class="hidden sm:block text-right shrink-0">
                 <span class="inline-block px-3 py-1 rounded-lg bg-[#FFD100] text-[#0A1630] text-[11px] font-extrabold uppercase tracking-wider">Official Result Card</span>
@@ -3441,7 +3513,7 @@
             <div class="px-5 py-5 bg-slate-50 border-t border-slate-200 grid grid-cols-3 gap-4 text-center text-[11px] text-slate-600">
               <div class="pt-6 border-t border-slate-300 mt-4 font-semibold">Class Teacher</div>
               <div class="pt-6 border-t border-slate-300 mt-4 font-semibold">Controller of Exams</div>
-              <div class="pt-6 border-t border-slate-300 mt-4 font-semibold text-[#002F6C]">Principal — The Achiever's Academy</div>
+              <div class="pt-6 border-t border-slate-300 mt-4 font-semibold text-[#002F6C]">Principal — ${escapeHtml(getBrandInfo().name)}</div>
             </div>
           </div>
 
@@ -3573,9 +3645,9 @@
             <div class="bg-[#002F6C] text-white px-5 py-4 border-b-4 border-[#FFD100] flex items-center gap-4">
               <img src="${getAcademyLogoSrc()}" alt="Institute Logo" class="w-16 h-16 rounded-xl bg-white p-1 object-contain shrink-0 shadow" />
               <div class="flex-1 min-w-0">
-                <h2 class="text-lg sm:text-xl font-extrabold tracking-wide uppercase text-white">The Achiever's Academy</h2>
-                <p class="text-xs font-semibold text-[#FFD100]">Everyone is an Achiever • Monthly Payroll &amp; Salary Voucher</p>
-                <p class="text-[11px] text-blue-100 mt-0.5">Haider Campus, Kareem Park, Lahore • Contact: 0323-7235498</p>
+                <h2 class="text-lg sm:text-xl font-extrabold tracking-wide uppercase text-white">${escapeHtml(getBrandInfo().name)}</h2>
+                <p class="text-xs font-semibold text-[#FFD100]">${escapeHtml(getBrandInfo().tagline)} • Monthly Payroll &amp; Salary Voucher</p>
+                <p class="text-[11px] text-blue-100 mt-0.5">${escapeHtml(getBrandInfo().contactLine || 'Official Payroll Voucher')}</p>
               </div>
               <div class="hidden sm:block text-right shrink-0">
                 <div class="flex items-center justify-end gap-1.5">
@@ -3693,7 +3765,7 @@
               </div>
               <div class="pt-6 border-t border-slate-400 mt-5">
                 <div class="font-bold text-[#002F6C]">Principal Signature &amp; Stamp</div>
-                <div class="text-[10px] text-slate-500">The Achiever's Academy</div>
+                <div class="text-[10px] text-slate-500">${escapeHtml(getBrandInfo().name)}</div>
               </div>
             </div>
           </div>
@@ -5281,7 +5353,13 @@
         saasRegistry.institutes.push(newInst);
         const freshState = getDefaultState();
         freshState.adminCredentials = { phone: adminPhone, password: adminPassword };
-        if (freshState.siteSettings) freshState.siteSettings.academyName = name;
+        if (freshState.siteSettings) {
+          freshState.siteSettings.academyName = name;
+          freshState.siteSettings.academyTagline = campus || 'Academic Management Portal';
+          freshState.siteSettings.academyAddress = campus || '';
+          freshState.siteSettings.academyPhone = adminPhone || '';
+          freshState.siteSettings.customLogoDataUrl = '';
+        }
         try { localStorage.setItem(getInstituteStorageKey(newId), JSON.stringify(freshState)); } catch (err) {}
         if (fbDb) {
           try {
@@ -5582,9 +5660,74 @@
       const inst = saasRegistry.institutes.find(i => i.id === instId);
       if (!inst || inst.isPrimary) return;
       saasRegistry.institutes = saasRegistry.institutes.filter(i => i.id !== instId);
+      try { localStorage.removeItem(getInstituteStorageKey(instId)); } catch (e) {}
+      if (fbDb) {
+        try { fbDb.collection('academies').doc(getInstituteDocId(instId)).delete().catch(() => {}); } catch (e) {}
+      }
       saveSaasRegistry();
+      if (activeInstituteId === instId) {
+        switchActiveInstitute(DEFAULT_INST_ID);
+      }
       render();
-      showToast(`${inst.name} removed`);
+      showToast(`${inst.name} and its isolated data removed`);
+    }
+
+    function openDeleteInstituteConfirmModal(instId) {
+      const inst = (saasRegistry.institutes || []).find(i => i.id === instId);
+      if (!inst || inst.isPrimary) return;
+      const cfg = getCreatorSettings();
+      if (cfg.requireCredsOnDelete === false) {
+        deleteSaasInstitute(instId);
+        return;
+      }
+      openModal(`
+        <form onsubmit="confirmDeleteInstituteWithCreds(event, '${inst.id}')" class="p-6 space-y-4">
+          <div class="flex items-center justify-between border-b border-rose-100 pb-3">
+            <div class="flex items-center gap-2.5">
+              <div class="w-10 h-10 rounded-xl bg-rose-100 text-rose-700 flex items-center justify-center text-lg font-extrabold">🛡️</div>
+              <div>
+                <h3 class="font-extrabold text-rose-900 text-base">Confirm Institute Deletion</h3>
+                <p class="text-xs text-slate-500">Security verification required to prevent accidental deletion</p>
+              </div>
+            </div>
+            <button type="button" onclick="closeModal()" class="text-slate-400 hover:text-slate-700 p-1 text-lg font-bold">✕</button>
+          </div>
+          <div class="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-900 space-y-1">
+            <div class="font-extrabold">Target Institute: ${escapeHtml(inst.name)}</div>
+            <div class="text-[11px] text-rose-700">ID: <span class="font-mono font-bold">${escapeHtml(inst.id)}</span> • Deleting this portal permanently wipes its local &amp; cloud data.</div>
+          </div>
+          <div class="space-y-3">
+            <div>
+              <label class="block text-xs font-bold text-slate-700 mb-1">Current Creator Admin Username</label>
+              <input id="del-inst-creator-user" type="text" required autocomplete="off" placeholder="Enter Creator Admin username"
+                class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-rose-500" />
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-slate-700 mb-1">Current Creator Admin Password</label>
+              <input id="del-inst-creator-pass" type="password" required autocomplete="off" placeholder="Enter Creator Admin password"
+                class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-rose-500" />
+            </div>
+          </div>
+          <div class="flex justify-end gap-2 pt-2">
+            <button type="button" onclick="closeModal()" class="px-4 py-2.5 rounded-xl border border-slate-300 text-xs font-bold text-slate-700 hover:bg-slate-50">Cancel</button>
+            <button type="submit" class="px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold shadow-sm">Verify &amp; Delete Permanently</button>
+          </div>
+        </form>
+      `);
+    }
+
+    function confirmDeleteInstituteWithCreds(e, instId) {
+      e.preventDefault();
+      const norm = s => String(s || '').trim().replace(/[-\s]/g, '');
+      const enteredUser = norm(document.getElementById('del-inst-creator-user')?.value || '');
+      const enteredPass = String(document.getElementById('del-inst-creator-pass')?.value || '').trim();
+      const superCred = (saasRegistry && saasRegistry.superAdminCredentials) || { phone: '123456789', password: '12345' };
+      if (enteredUser !== norm(superCred.phone) || enteredPass !== String(superCred.password || '')) {
+        showToast('Incorrect Creator Admin username or password. Institute was NOT deleted.', 'error');
+        return;
+      }
+      closeModal();
+      deleteSaasInstitute(instId);
     }
 
     function getSubscriptionConfig() {
@@ -5881,22 +6024,184 @@
       }
     };
 
+    let superAdminSubView = 'institutes';
+
+    function setSuperAdminSubView(view) {
+      superAdminSubView = view === 'settings' ? 'settings' : 'institutes';
+      render();
+    }
+
+    const EVENT_BANNER_PRESETS = {
+      eid_fitr: { badge: '🌙', title: 'Eid-ul-Fitr Mubarak!', subtitle: 'May this blessed Eid bring joy, peace, and success to all students, teachers, and families.', style: 'emerald_eid' },
+      eid_adha: { badge: '🐑', title: 'Eid-ul-Adha Mubarak!', subtitle: 'Wishing our entire education community a blessed Eid-ul-Adha filled with gratitude and harmony.', style: 'festive_gold' },
+      shab_barat: { badge: '✨', title: 'Shab-e-Barat Mubarak', subtitle: 'May this sacred night bring mercy, guidance, and blessings to every home.', style: 'midnight_stars' },
+      '14_aug': { badge: '🇵🇰', title: 'Happy Independence Day — 14th August!', subtitle: 'Celebrating Pakistan’s Independence with pride, unity, and commitment to education.', style: 'pakistan_green' },
+      ramadan: { badge: '🕌', title: 'Ramadan Kareem Mubarak', subtitle: 'May this holy month bring peace, wisdom, and blessings to all academies & families.', style: 'emerald_eid' },
+      rabi_ul_awwal: { badge: '🌟', title: '12 Rabi-ul-Awwal — Eid Milad-un-Nabi ﷺ Mubarak', subtitle: 'Sending peace and blessings on this auspicious occasion.', style: 'festive_gold' },
+      '23_march': { badge: '🇵🇰', title: 'Pakistan Day — 23rd March Mubarak!', subtitle: 'Honoring the spirit of resolution, progress, and quality education across Pakistan.', style: 'pakistan_green' },
+      new_session: { badge: '🎓', title: 'Welcome to New Academic Session 2026-2027!', subtitle: 'Wishing all students and teachers a brilliant year of learning and achievement.', style: 'royal_celebration' }
+    };
+
+    const EVENT_BANNER_STYLES = {
+      festive_gold: { bg: 'linear-gradient(135deg, #18181B 0%, #451A03 55%, #78350F 100%)', border: '#FBBF24', titleColor: '#FDE68A', subColor: '#FEF3C7', chipBg: 'rgba(251,191,36,0.2)', chipText: '#FDE047' },
+      emerald_eid: { bg: 'linear-gradient(135deg, #022C22 0%, #065F46 55%, #047857 100%)', border: '#34D399', titleColor: '#ECFDF5', subColor: '#A7F3D0', chipBg: 'rgba(52,211,153,0.22)', chipText: '#6EE7B7' },
+      pakistan_green: { bg: 'linear-gradient(135deg, #052E16 0%, #14532D 55%, #166534 100%)', border: '#4ADE80', titleColor: '#FFFFFF', subColor: '#DCFCE7', chipBg: 'rgba(255,255,255,0.18)', chipText: '#FFFFFF' },
+      royal_celebration: { bg: 'linear-gradient(135deg, #0F172A 0%, #1E3A8A 55%, #4338CA 100%)', border: '#93C5FD', titleColor: '#FFFFFF', subColor: '#DBEAFE', chipBg: 'rgba(147,197,253,0.22)', chipText: '#E0F2FE' },
+      midnight_stars: { bg: 'linear-gradient(135deg, #090514 0%, #2E1065 55%, #4C1D95 100%)', border: '#C084FC', titleColor: '#F5F3FF', subColor: '#E9D5FF', chipBg: 'rgba(192,132,252,0.22)', chipText: '#E9D5FF' }
+    };
+
     function getCreatorSettings() {
-      if (!saasRegistry.creatorSettings) {
-        saasRegistry.creatorSettings = {
-          themePreset: 'black_gold',
-          brandTitle: 'Creator Master Control Center',
-          brandSubtitle: 'Manage institute portals, Admin credentials, global timers, broadcasts, and platform controls.',
-          supportWhatsApp: '0370-7259003',
-          supportEmail: 'support@yahyaeschool.app',
-          maintenanceMode: false,
-          maintenanceMessage: 'Platform is undergoing scheduled maintenance. Please check back shortly.',
-          defaultLeaveExpiryDays: 14,
-          defaultNoticesExpiryDays: 30,
-          defaultActivityExpiryDays: 90
-        };
+      const base = {
+        themePreset: 'black_gold',
+        brandTitle: 'Creator Master Control Center',
+        brandSubtitle: 'Manage institute portals, Admin credentials, global timers, broadcasts, and platform controls.',
+        supportWhatsApp: '0370-7259003',
+        supportEmail: 'support@yahyaeschool.app',
+        maintenanceMode: false,
+        maintenanceMessage: 'Platform is undergoing scheduled maintenance. Please check back shortly.',
+        allowCustomLogo: true,
+        allowThemeCustomization: true,
+        globalShowTestingBanner: true,
+        globalTestingBannerText: 'This website is under testing',
+        globalTestingBannerSubtext: '(It may contain some errors)',
+        globalShowAchiAi: true,
+        requireCredsOnDelete: true,
+        defaultTagline: 'Academic Management Portal',
+        defaultFooterNote: 'Powered by Yahya e-School',
+        defaultAcademicSession: '2026-2027',
+        defaultPassPercentage: 40,
+        defaultFeeDueDay: 10,
+        defaultCheckInTime: '08:00',
+        defaultCheckOutTime: '14:00',
+        defaultLateDeduction: 200,
+        defaultEarlyLeaveDeduction: 300,
+        defaultLeaveExpiryDays: 14,
+        defaultNoticesExpiryDays: 30,
+        defaultActivityExpiryDays: 90
+      };
+      if (!saasRegistry.creatorSettings || typeof saasRegistry.creatorSettings !== 'object') {
+        saasRegistry.creatorSettings = { ...base };
+      } else {
+        saasRegistry.creatorSettings = { ...base, ...saasRegistry.creatorSettings };
       }
       return saasRegistry.creatorSettings;
+    }
+
+    function getEventBannerConfig() {
+      if (!saasRegistry.eventBanner || typeof saasRegistry.eventBanner !== 'object') {
+        saasRegistry.eventBanner = {
+          enabled: false,
+          presetKey: 'eid_fitr',
+          badge: '🌙',
+          title: 'Eid-ul-Fitr Mubarak!',
+          subtitle: 'May this blessed Eid bring joy, peace, and success to all students, teachers, and families.',
+          style: 'emerald_eid',
+          audience: 'all_including_login',
+          updatedAt: 0
+        };
+      }
+      return saasRegistry.eventBanner;
+    }
+
+    function renderEventCelebrationBanner(context = 'dashboard', user = null) {
+      const eb = getEventBannerConfig();
+      if (!eb.enabled || !eb.title) return '';
+      if (context === 'login' && eb.audience === 'dashboards_only') return '';
+      if (context === 'login' && eb.audience === 'admins_only') return '';
+      if (context === 'dashboard' && user && user.role === 'superadmin') return '';
+      if (context === 'dashboard' && eb.audience === 'login_only') return '';
+      if (context === 'dashboard' && eb.audience === 'admins_only' && (!user || user.role !== 'admin')) return '';
+      const st = EVENT_BANNER_STYLES[eb.style] || EVENT_BANNER_STYLES.festive_gold;
+      const compactCls = context === 'login' ? 'max-w-md w-full mb-4 p-3.5 rounded-2xl' : 'mb-5 p-4 rounded-2xl';
+      return `
+        <div class="${compactCls} border-2 shadow-lg flex items-center justify-between gap-3 relative overflow-hidden"
+          style="background: ${st.bg}; border-color: ${st.border};">
+          <div class="flex items-center gap-3 min-w-0 relative z-10">
+            <div class="w-11 h-11 rounded-2xl flex items-center justify-center text-2xl shrink-0 shadow-inner" style="background: ${st.chipBg};">${escapeHtml(eb.badge || '🎉')}</div>
+            <div class="min-w-0">
+              <div class="text-sm sm:text-base font-extrabold leading-tight" style="color: ${st.titleColor};">${escapeHtml(eb.title)}</div>
+              ${eb.subtitle ? `<div class="text-[11px] sm:text-xs mt-0.5 leading-snug" style="color: ${st.subColor};">${escapeHtml(eb.subtitle)}</div>` : ''}
+            </div>
+          </div>
+          <span class="px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase tracking-wider shrink-0 hidden sm:inline-block" style="background: ${st.chipBg}; color: ${st.chipText};">Special Occasion</span>
+        </div>
+      `;
+    }
+
+    function applyEventBannerPreset(presetKey) {
+      const p = EVENT_BANNER_PRESETS[presetKey];
+      if (!p) return;
+      const eb = getEventBannerConfig();
+      eb.presetKey = presetKey;
+      eb.badge = p.badge;
+      eb.title = p.title;
+      eb.subtitle = p.subtitle;
+      eb.style = p.style;
+      const elBadge = document.getElementById('ev-badge');
+      const elTitle = document.getElementById('ev-title');
+      const elSub = document.getElementById('ev-subtitle');
+      const elStyle = document.getElementById('ev-style');
+      if (elBadge) elBadge.value = p.badge;
+      if (elTitle) elTitle.value = p.title;
+      if (elSub) elSub.value = p.subtitle;
+      if (elStyle) elStyle.value = p.style;
+      showToast(`Preset loaded: ${p.title}. Click "Save & Publish Event Banner" to go live!`);
+    }
+
+    function saveCreatorEventBanner(e) {
+      e.preventDefault();
+      const eb = getEventBannerConfig();
+      eb.enabled = Boolean(document.getElementById('ev-enabled')?.checked);
+      eb.badge = (document.getElementById('ev-badge')?.value || '🎉').trim();
+      eb.title = (document.getElementById('ev-title')?.value || '').trim();
+      eb.subtitle = (document.getElementById('ev-subtitle')?.value || '').trim();
+      eb.style = document.getElementById('ev-style')?.value || 'festive_gold';
+      eb.audience = document.getElementById('ev-audience')?.value || 'all_including_login';
+      eb.updatedAt = Date.now();
+      saveSaasRegistry();
+      render();
+      showToast(eb.enabled ? 'Celebration Event Banner published across portal!' : 'Event Banner saved (currently hidden).');
+    }
+
+    function clearCreatorEventBanner() {
+      const eb = getEventBannerConfig();
+      eb.enabled = false;
+      saveSaasRegistry();
+      render();
+      showToast('Event Celebration Banner turned OFF.');
+    }
+
+    function saveCreatorPlatformControls(e) {
+      e.preventDefault();
+      const cfg = getCreatorSettings();
+      cfg.allowCustomLogo = Boolean(document.getElementById('ctrl-allow-logo')?.checked);
+      cfg.allowThemeCustomization = Boolean(document.getElementById('ctrl-allow-theme')?.checked);
+      cfg.globalShowTestingBanner = Boolean(document.getElementById('ctrl-testing-banner')?.checked);
+      cfg.globalTestingBannerText = (document.getElementById('ctrl-testing-text')?.value || 'This website is under testing').trim();
+      cfg.globalTestingBannerSubtext = (document.getElementById('ctrl-testing-subtext')?.value || '(It may contain some errors)').trim();
+      cfg.globalShowAchiAi = Boolean(document.getElementById('ctrl-achi-ai')?.checked);
+      cfg.requireCredsOnDelete = Boolean(document.getElementById('ctrl-req-delete-creds')?.checked);
+      saveSaasRegistry();
+      applySiteSettingsToDOM();
+      render();
+      showToast('Platform UI & Feature Controls updated globally!');
+    }
+
+    function saveCreatorDefaultInstituteSettings(e) {
+      e.preventDefault();
+      const cfg = getCreatorSettings();
+      cfg.defaultTagline = (document.getElementById('def-tagline')?.value || 'Academic Management Portal').trim();
+      cfg.defaultFooterNote = (document.getElementById('def-footer')?.value || 'Powered by Yahya e-School').trim();
+      cfg.defaultAcademicSession = (document.getElementById('def-session')?.value || '2026-2027').trim();
+      cfg.defaultPassPercentage = Math.max(1, Math.min(100, Number(document.getElementById('def-pass-pct')?.value || 40)));
+      cfg.defaultFeeDueDay = Math.max(1, Math.min(28, Number(document.getElementById('def-fee-day')?.value || 10)));
+      cfg.defaultCheckInTime = document.getElementById('def-checkin')?.value || '08:00';
+      cfg.defaultCheckOutTime = document.getElementById('def-checkout')?.value || '14:00';
+      cfg.defaultLateDeduction = Math.max(0, Number(document.getElementById('def-late-ded')?.value || 0));
+      cfg.defaultEarlyLeaveDeduction = Math.max(0, Number(document.getElementById('def-early-ded')?.value || 0));
+      saveSaasRegistry();
+      render();
+      showToast('Default New-Institute Settings saved!');
     }
 
     function getGlobalCreatorNotice() {
@@ -5921,8 +6226,9 @@
 
     function renderGlobalCreatorBroadcastBanner(user) {
       if (!user || user.role === 'superadmin') return '';
+      const eventHtml = (typeof renderEventCelebrationBanner === 'function') ? renderEventCelebrationBanner('dashboard', user) : '';
       const n = getGlobalCreatorNotice();
-      if (!n.enabled || (!n.title && !n.message)) return '';
+      if (!n.enabled || (!n.title && !n.message)) return eventHtml;
       if (n.audience === 'admin_only' && user.role !== 'admin') return '';
       const styles = n.severity === 'urgent'
         ? { wrap: 'border-rose-400 bg-rose-50 text-rose-950', iconBg: 'bg-rose-600 text-white', badge: 'bg-rose-200 text-rose-950', icon: '🚨' }
@@ -5932,7 +6238,7 @@
       const expText = n.expiresAt && Number(n.expiresAt) > Date.now()
         ? ` • Valid until ${new Date(Number(n.expiresAt)).toLocaleDateString()}`
         : '';
-      return `
+      return eventHtml + `
         <div class="mb-5 rounded-2xl border-2 ${styles.wrap} p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm">
           <div class="flex items-start gap-3">
             <div class="w-9 h-9 rounded-xl ${styles.iconBg} flex items-center justify-center shrink-0 text-base font-bold">${styles.icon}</div>
@@ -6228,7 +6534,7 @@
               </div>
             </div>
             <div class="flex flex-wrap gap-2">
-              <button onclick="openCreatorSettingsModal()" class="px-4 py-3 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/30 text-xs font-extrabold shadow-sm flex items-center gap-1.5">⚙️ Creator Settings${gNotice.enabled ? ' <span class="px-1.5 py-0.5 rounded-full bg-sky-400 text-zinc-950 text-[9px]">NOTICE ON</span>' : ''}</button>
+              <button onclick="setSuperAdminSubView(superAdminSubView === 'settings' ? 'institutes' : 'settings')" class="px-4 py-3 rounded-xl ${superAdminSubView === 'settings' ? 'bg-amber-400 text-zinc-950' : 'bg-white/10 hover:bg-white/20 text-white border border-white/30'} text-xs font-extrabold shadow-sm flex items-center gap-1.5">${superAdminSubView === 'settings' ? '🏢 Back to Institutes' : '⚙️ Creator Settings &amp; Event Studio'}${gNotice.enabled || getEventBannerConfig().enabled ? ' <span class="px-1.5 py-0.5 rounded-full bg-sky-400 text-zinc-950 text-[9px]">LIVE</span>' : ''}</button>
               <button onclick="openCreatorSubscriptionModal()" class="px-4 py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-xs font-extrabold shadow-sm">💳 Subscriptions &amp; Pricing</button>
               <button onclick="exportFullSaasBackupJson()" class="px-4 py-3 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-amber-300 border border-amber-400/40 text-xs font-extrabold shadow-sm">💾 Full Backup</button>
               <button onclick="openAddInstituteModal()" class="px-5 py-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-xs font-extrabold shadow-sm flex items-center gap-2 shrink-0">
@@ -6237,7 +6543,18 @@
           </div>
           </div>
 
-                    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <!-- Sub-View Switcher -->
+          <div class="flex flex-wrap items-center gap-2 bg-white p-2 rounded-2xl border border-slate-200 shadow-sm">
+            <button type="button" onclick="setSuperAdminSubView('institutes')" class="px-4 py-2 rounded-xl text-xs font-extrabold transition ${superAdminSubView === 'institutes' ? 'bg-zinc-900 text-amber-300 shadow' : 'text-slate-600 hover:bg-slate-100'}">
+              🏢 Managed Institutes (${insts.length})
+            </button>
+            <button type="button" onclick="setSuperAdminSubView('settings')" class="px-4 py-2 rounded-xl text-xs font-extrabold transition ${superAdminSubView === 'settings' ? 'bg-zinc-900 text-amber-300 shadow' : 'text-slate-600 hover:bg-slate-100'}">
+              ⚙️ Creator Settings, Events &amp; Platform Controls
+            </button>
+          </div>
+
+          ${superAdminSubView === 'settings' ? renderCreatorSettingsSection() : `
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div class="bg-white rounded-2xl p-5 border-2 border-slate-200 shadow-sm">
               <div class="text-xs font-medium text-slate-500">Registered Portals</div>
               <div class="text-3xl font-extrabold text-zinc-900 mt-1">${insts.length}</div>
@@ -6318,15 +6635,218 @@
                       </button>
                       <button onclick="copyInstitutePortalLink('${inst.id}')" class="px-2.5 py-1.5 rounded-xl bg-indigo-50 text-indigo-700 border border-indigo-200 text-xs font-bold">🔗 Link</button>
                       <button onclick="shareInstitutePortalWhatsApp('${inst.id}')" class="px-2.5 py-1.5 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-bold">WhatsApp</button>
-                      ${!inst.isPrimary ? `<button onclick="deleteSaasInstitute('${inst.id}')" class="px-2.5 py-1.5 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-xs font-bold">Delete</button>` : ''}
+                      ${!inst.isPrimary ? `<button onclick="openDeleteInstituteConfirmModal('${inst.id}')" class="px-2.5 py-1.5 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-xs font-bold">🗑️ Delete</button>` : ''}
                     </div>
                   </div>
                 `;
               }).join('')}
             </div>
           </div>
+          `}
 
+        </div>
+      `;
+    }
 
+    function renderCreatorSettingsSection() {
+      const cfg = getCreatorSettings();
+      const eb = getEventBannerConfig();
+      const notice = getGlobalCreatorNotice();
+      const superCred = (saasRegistry && saasRegistry.superAdminCredentials) || { phone: '123456789', password: '12345' };
+
+      return `
+        <div class="space-y-6">
+          <!-- 1. Festival / Event Banner & Greeting Studio -->
+          <div class="bg-white rounded-2xl border-2 border-amber-300 p-5 shadow-sm space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+              <div>
+                <h3 class="text-base font-extrabold text-zinc-900 flex items-center gap-2">🎉 Festival &amp; Event Celebration Banner (Google Doodle Style)</h3>
+                <p class="text-xs text-slate-500">Launch Eid-ul-Fitr, Eid-ul-Adha, Shab-e-Barat, 14 August, Ramadan, or custom greetings across the entire portal.</p>
+              </div>
+              <span class="px-3 py-1 rounded-full text-[11px] font-extrabold ${eb.enabled ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-600'}">${eb.enabled ? '● LIVE ON PORTAL' : 'OFF'}</span>
+            </div>
+
+            <div class="flex flex-wrap gap-2">
+              <button type="button" onclick="applyEventBannerPreset('eid_fitr')" class="px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-900 text-xs font-bold">🌙 Eid-ul-Fitr</button>
+              <button type="button" onclick="applyEventBannerPreset('eid_adha')" class="px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-900 text-xs font-bold">🐑 Eid-ul-Adha</button>
+              <button type="button" onclick="applyEventBannerPreset('shab_barat')" class="px-3 py-1.5 rounded-xl bg-purple-50 hover:bg-purple-100 border border-purple-200 text-purple-900 text-xs font-bold">✨ Shab-e-Barat</button>
+              <button type="button" onclick="applyEventBannerPreset('14_aug')" class="px-3 py-1.5 rounded-xl bg-green-50 hover:bg-green-100 border border-green-300 text-green-900 text-xs font-bold">🇵🇰 14 August</button>
+              <button type="button" onclick="applyEventBannerPreset('ramadan')" class="px-3 py-1.5 rounded-xl bg-teal-50 hover:bg-teal-100 border border-teal-200 text-teal-900 text-xs font-bold">🕌 Ramadan</button>
+              <button type="button" onclick="applyEventBannerPreset('rabi_ul_awwal')" class="px-3 py-1.5 rounded-xl bg-yellow-50 hover:bg-yellow-100 border border-yellow-300 text-yellow-900 text-xs font-bold">🌟 12 Rabi-ul-Awwal</button>
+              <button type="button" onclick="applyEventBannerPreset('23_march')" class="px-3 py-1.5 rounded-xl bg-green-50 hover:bg-green-100 border border-green-300 text-green-900 text-xs font-bold">🇵🇰 23 March</button>
+              <button type="button" onclick="applyEventBannerPreset('new_session')" class="px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-900 text-xs font-bold">🎓 New Session</button>
+            </div>
+
+            <form onsubmit="saveCreatorEventBanner(event)" class="space-y-3">
+              <div class="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                <div>
+                  <label class="block text-xs font-bold text-slate-700 mb-1">Emoji / Icon</label>
+                  <input id="ev-badge" value="${escapeHtml(eb.badge || '🎉')}" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm text-center" />
+                </div>
+                <div class="sm:col-span-3">
+                  <label class="block text-xs font-bold text-slate-700 mb-1">Event Greeting Title</label>
+                  <input id="ev-title" required value="${escapeHtml(eb.title || '')}" placeholder="e.g. Eid-ul-Adha Mubarak!" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold" />
+                </div>
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1">Greeting Message / Subtitle</label>
+                <input id="ev-subtitle" value="${escapeHtml(eb.subtitle || '')}" placeholder="Wish students, teachers &amp; parents..." class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs" />
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+                <div>
+                  <label class="block text-xs font-bold text-slate-700 mb-1">Banner Style</label>
+                  <select id="ev-style" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold bg-white">
+                    <option value="festive_gold" ${eb.style === 'festive_gold' ? 'selected' : ''}>✨ Festive Black &amp; Gold</option>
+                    <option value="emerald_eid" ${eb.style === 'emerald_eid' ? 'selected' : ''}>🌙 Emerald Eid Green</option>
+                    <option value="pakistan_green" ${eb.style === 'pakistan_green' ? 'selected' : ''}>🇵🇰 Pakistan Green</option>
+                    <option value="royal_celebration" ${eb.style === 'royal_celebration' ? 'selected' : ''}>🎓 Royal Celebration Blue</option>
+                    <option value="midnight_stars" ${eb.style === 'midnight_stars' ? 'selected' : ''}>🌌 Midnight Stars Purple</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="block text-xs font-bold text-slate-700 mb-1">Where to Display</label>
+                  <select id="ev-audience" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold bg-white">
+                    <option value="all_including_login" ${eb.audience === 'all_including_login' ? 'selected' : ''}>Login Screen + All Dashboards</option>
+                    <option value="login_only" ${eb.audience === 'login_only' ? 'selected' : ''}>Login Screen Only</option>
+                    <option value="dashboards_only" ${eb.audience === 'dashboards_only' ? 'selected' : ''}>Logged-In Dashboards Only</option>
+                    <option value="admins_only" ${eb.audience === 'admins_only' ? 'selected' : ''}>Institute Admins Only</option>
+                  </select>
+                </div>
+                <label class="flex items-center gap-2 px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 cursor-pointer">
+                  <input id="ev-enabled" type="checkbox" ${eb.enabled ? 'checked' : ''} class="w-4 h-4 accent-amber-600" />
+                  <span class="text-xs font-extrabold text-amber-950">Enable Event Banner</span>
+                </label>
+              </div>
+              <div class="flex flex-wrap gap-2 pt-1">
+                <button type="submit" class="px-5 py-2.5 rounded-xl bg-zinc-900 hover:bg-black text-amber-300 text-xs font-extrabold shadow-sm">Save &amp; Publish Event Banner</button>
+                <button type="button" onclick="clearCreatorEventBanner()" class="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold">Turn Off Banner</button>
+              </div>
+            </form>
+          </div>
+
+          <!-- 2. Platform Feature & UI Controls -->
+          <form onsubmit="saveCreatorPlatformControls(event)" class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+            <div class="border-b border-slate-100 pb-3">
+              <h3 class="text-base font-extrabold text-zinc-900">🛡️ Platform Feature &amp; UI Controls (All Institutes)</h3>
+              <p class="text-xs text-slate-500">Turn features ON/OFF across all institutes without editing code.</p>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label class="flex items-center justify-between gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200 cursor-pointer">
+                <div>
+                  <div class="text-xs font-extrabold text-slate-900">Allow Custom Logo Upload</div>
+                  <div class="text-[11px] text-slate-500">Institutes can upload their own logo from gallery</div>
+                </div>
+                <input id="ctrl-allow-logo" type="checkbox" ${cfg.allowCustomLogo !== false ? 'checked' : ''} class="w-4 h-4 accent-blue-600" />
+              </label>
+              <label class="flex items-center justify-between gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200 cursor-pointer">
+                <div>
+                  <div class="text-xs font-extrabold text-slate-900">Allow Theme &amp; Color Wheel</div>
+                  <div class="text-[11px] text-slate-500">Institutes can customize portal colors</div>
+                </div>
+                <input id="ctrl-allow-theme" type="checkbox" ${cfg.allowThemeCustomization !== false ? 'checked' : ''} class="w-4 h-4 accent-blue-600" />
+              </label>
+              <label class="flex items-center justify-between gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200 cursor-pointer">
+                <div>
+                  <div class="text-xs font-extrabold text-slate-900">Show Achi AI Assistant</div>
+                  <div class="text-[11px] text-slate-500">Enable floating AI helper across dashboards</div>
+                </div>
+                <input id="ctrl-achi-ai" type="checkbox" ${cfg.globalShowAchiAi !== false ? 'checked' : ''} class="w-4 h-4 accent-blue-600" />
+              </label>
+              <label class="flex items-center justify-between gap-3 p-3 rounded-xl bg-rose-50 border border-rose-200 cursor-pointer">
+                <div>
+                  <div class="text-xs font-extrabold text-rose-950">Require Creator Credentials on Delete</div>
+                  <div class="text-[11px] text-rose-700">Ask Creator username &amp; password before deleting any institute</div>
+                </div>
+                <input id="ctrl-req-delete-creds" type="checkbox" ${cfg.requireCredsOnDelete !== false ? 'checked' : ''} class="w-4 h-4 accent-rose-600" />
+              </label>
+            </div>
+            <div class="p-3.5 rounded-xl bg-amber-50/70 border border-amber-200 space-y-2.5">
+              <label class="flex items-center gap-2 cursor-pointer">
+                <input id="ctrl-testing-banner" type="checkbox" ${cfg.globalShowTestingBanner !== false ? 'checked' : ''} class="w-4 h-4 accent-amber-600" />
+                <span class="text-xs font-extrabold text-amber-950">Show Top "Website Under Testing" Status Bar</span>
+              </label>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <input id="ctrl-testing-text" value="${escapeHtml(cfg.globalTestingBannerText || 'This website is under testing')}" placeholder="Banner main text" class="px-3 py-2 rounded-xl border border-amber-300 text-xs font-bold bg-white" />
+                <input id="ctrl-testing-subtext" value="${escapeHtml(cfg.globalTestingBannerSubtext || '(It may contain some errors)')}" placeholder="Banner subtitle" class="px-3 py-2 rounded-xl border border-amber-300 text-xs bg-white" />
+              </div>
+            </div>
+            <button type="submit" class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow-sm">Save Platform Controls</button>
+          </form>
+
+          <!-- 3. Default New-Institute Settings -->
+          <form onsubmit="saveCreatorDefaultInstituteSettings(event)" class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+            <div class="border-b border-slate-100 pb-3">
+              <h3 class="text-base font-extrabold text-zinc-900">🏫 Default Settings for New Institutes</h3>
+              <p class="text-xs text-slate-500">Automatically applied whenever you add a new institute portal.</p>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1">Default Tagline</label>
+                <input id="def-tagline" value="${escapeHtml(cfg.defaultTagline || '')}" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold" />
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1">Default Footer Note</label>
+                <input id="def-footer" value="${escapeHtml(cfg.defaultFooterNote || '')}" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold" />
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1">Academic Session</label>
+                <input id="def-session" value="${escapeHtml(cfg.defaultAcademicSession || '2026-2027')}" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold" />
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1">Default Pass %</label>
+                <input id="def-pass-pct" type="number" min="1" max="100" value="${Number(cfg.defaultPassPercentage ?? 40)}" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono font-bold" />
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1">Fee Due Day</label>
+                <input id="def-fee-day" type="number" min="1" max="28" value="${Number(cfg.defaultFeeDueDay ?? 10)}" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono font-bold" />
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1">Default Check-In / Out</label>
+                <div class="flex gap-1.5">
+                  <input id="def-checkin" type="time" value="${escapeHtml(cfg.defaultCheckInTime || '08:00')}" class="w-1/2 px-2 py-2 rounded-xl border border-slate-300 text-xs font-mono" />
+                  <input id="def-checkout" type="time" value="${escapeHtml(cfg.defaultCheckOutTime || '14:00')}" class="w-1/2 px-2 py-2 rounded-xl border border-slate-300 text-xs font-mono" />
+                </div>
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1">Late Deduction (PKR)</label>
+                <input id="def-late-ded" type="number" min="0" value="${Number(cfg.defaultLateDeduction ?? 200)}" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono font-bold" />
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1">Early Leave Deduction (PKR)</label>
+                <input id="def-early-ded" type="number" min="0" value="${Number(cfg.defaultEarlyLeaveDeduction ?? 300)}" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono font-bold" />
+              </div>
+            </div>
+            <button type="submit" class="px-5 py-2.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-extrabold shadow-sm">Save Default Institute Rules</button>
+          </form>
+
+          <!-- 4. Creator Login & Advanced Modal Shortcut -->
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <form onsubmit="saveCreatorOwnCredentials(event)" class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3">
+              <h3 class="text-sm font-extrabold text-zinc-900">🔐 Creator Admin Login Credentials</h3>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label class="block text-xs font-bold text-slate-700 mb-1">Creator Username</label>
+                  <input id="creator-own-phone" required value="${escapeHtml(superCred.phone || '')}" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono font-bold" />
+                </div>
+                <div>
+                  <label class="block text-xs font-bold text-slate-700 mb-1">Creator Password</label>
+                  <input id="creator-own-pass" required value="${escapeHtml(superCred.password || '')}" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono font-bold" />
+                </div>
+              </div>
+              <button type="submit" class="px-4 py-2 rounded-xl bg-zinc-900 hover:bg-black text-amber-300 text-xs font-extrabold">Update Creator Credentials</button>
+            </form>
+
+            <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3 flex flex-col justify-between">
+              <div>
+                <h3 class="text-sm font-extrabold text-zinc-900">📢 Broadcasts, Bulk Locks, Timers &amp; Theme</h3>
+                <p class="text-xs text-slate-500 mt-1">Open the quick modal for Creator Panel Theme, Global Broadcast Notices, Bulk Lock/Unlock All, and Global Countdown Timers.</p>
+              </div>
+              <div class="flex flex-wrap gap-2">
+                <button type="button" onclick="openCreatorSettingsModal()" class="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold">Open Quick Broadcast &amp; Theme Modal</button>
+                <button type="button" onclick="exportFullSaasBackupJson()" class="px-4 py-2.5 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-950 text-xs font-extrabold">💾 Export Full SaaS Backup</button>
+              </div>
+            </div>
+          </div>
         </div>
       `;
     }
@@ -6765,7 +7285,8 @@
       const stu = (state.students || []).find(s => s.id === studentId);
       if (!stu) return;
       const waPhone = formatWhatsAppPhone(stu.phone);
-      const msg = `*THE ACHIEVER'S ACADEMY — ABSENT ALERT*%0A%0AAssalam-o-Alaikum,%0AAapke bachay *${encodeURIComponent(stu.name)}* (Class: ${encodeURIComponent(stu.classId || '')}, Roll: ${encodeURIComponent(stu.rollNo || '')}) aaj *${encodeURIComponent(dateStr)}* ko Academy se *ABSENT* hain.%0A%0ABarah-e-karam academy office se rabta karein.%0A— *The Achiever's Academy*`;
+      const _b = getBrandInfo();
+      const msg = `*${encodeURIComponent(_b.name.toUpperCase())} — ABSENT ALERT*%0A%0AAssalam-o-Alaikum,%0AAapke bachay *${encodeURIComponent(stu.name)}* (Class: ${encodeURIComponent(stu.classId || '')}, Roll: ${encodeURIComponent(stu.rollNo || '')}) aaj *${encodeURIComponent(dateStr)}* ko institute se *ABSENT* hain.%0A%0ABarah-e-karam institute office se rabta karein.%0A— *${encodeURIComponent(_b.name)}*`;
       if (!Array.isArray(state.whatsappAlertLog)) state.whatsappAlertLog = [];
       state.whatsappAlertLog.unshift({
         id: 'WA-' + Date.now(),
@@ -6785,7 +7306,8 @@
       const stu = (state.students || []).find(s => s.id === studentId);
       if (!stu) return;
       const waPhone = formatWhatsAppPhone(stu.phone);
-      const msg = `*THE ACHIEVER'S ACADEMY — FEE REMINDER*%0A%0AAssalam-o-Alaikum,%0A*${encodeURIComponent(stu.name)}* (${encodeURIComponent(stu.classId || '')}) ki mahana fee (${encodeURIComponent(monthLabel)}) *${encodeURIComponent(formatPKR(dueAmt))}* pending hai.%0A%0ABarah-e-karam jald fee jama karwayein. Shukriya!%0A— *The Achiever's Academy*`;
+      const _b = getBrandInfo();
+      const msg = `*${encodeURIComponent(_b.name.toUpperCase())} — FEE REMINDER*%0A%0AAssalam-o-Alaikum,%0A*${encodeURIComponent(stu.name)}* (${encodeURIComponent(stu.classId || '')}) ki mahana fee (${encodeURIComponent(monthLabel)}) *${encodeURIComponent(formatPKR(dueAmt))}* pending hai.%0A%0ABarah-e-karam jald fee jama karwayein. Shukriya!%0A— *${encodeURIComponent(_b.name)}*`;
       if (!Array.isArray(state.whatsappAlertLog)) state.whatsappAlertLog = [];
       state.whatsappAlertLog.unshift({
         id: 'WA-' + Date.now(),
@@ -7369,9 +7891,10 @@
       const todayStr = getLocalTodayISO();
       const todayAtt = (stu.attendanceLog || []).find(a => a.date === todayStr);
 
+      const _brand = getBrandInfo();
       let lines = [
-        `*THE ACHIEVER'S ACADEMY*`,
-        `_(Haider Campus, Kareem Park, Lahore)_`,
+        `*${_brand.name.toUpperCase()}*`,
+        ...(_brand.address ? [`_(${_brand.address})_`] : []),
         ``,
         `*Student:* ${stu.name} (${stu.rollNo})`,
         `*Class:* ${stu.classId}`,
@@ -7395,7 +7918,7 @@
       }
 
       lines.push(``);
-      lines.push(`_For queries, contact: 0323-7235498_`);
+      if (_brand.phone) lines.push(`_For queries, contact: ${_brand.phone}_`);
       const url = `https://wa.me/${waNum}?text=${encodeURIComponent(lines.join('\n'))}`;
       window.open(url, '_blank');
       showToast(`Opening WhatsApp for ${stu.name}'s parent (${stu.phone})`);
@@ -8217,13 +8740,14 @@
         return;
       }
       const st = getSubscriptionStatus(sub);
-      const msg = `*THE ACHIEVER'S ACADEMY — SUBSCRIPTION RECEIPT*%0A` +
+      const _b = getBrandInfo();
+      const msg = `*${encodeURIComponent(_b.name.toUpperCase())} — SUBSCRIPTION RECEIPT*%0A` +
         `Subscriber: *${encodeURIComponent(sub.name)}*%0A` +
         `Plan: *${encodeURIComponent(sub.planLabel)}*%0A` +
         `Amount: *${encodeURIComponent(formatPKR(sub.amount))}* (${encodeURIComponent(sub.paymentStatus)})%0A` +
         `Valid: *${sub.startDate}* to *${sub.endDate}* (${encodeURIComponent(st.label)})%0A` +
         `Method: ${encodeURIComponent(sub.method || 'Cash')}%0A` +
-        `Haider Campus, Kareem Park, Lahore • 0323-7235498`;
+        `${encodeURIComponent(_b.contactLine || _b.name)}`;
       window.open(`https://wa.me/${waPhone}?text=${msg}`, '_blank');
     }
 
@@ -8234,10 +8758,10 @@
       const receiptHtml = `
         <div class="max-w-xl mx-auto p-6 border-2 border-[#002F6C] rounded-2xl bg-white space-y-4">
           <div class="flex items-center gap-3 border-b-2 border-[#002F6C] pb-3">
-            <img src="${ACADEMY_LOGO_SRC}" class="w-12 h-12 rounded-lg" />
+            <img src="${getAcademyLogoSrc()}" class="w-12 h-12 rounded-lg object-contain" />
             <div>
-              <h1 class="text-lg font-extrabold text-[#002F6C]">THE ACHIEVER'S ACADEMY</h1>
-              <p class="text-xs text-slate-500">Subscription Receipt • Haider Campus, Kareem Park, Lahore</p>
+              <h1 class="text-lg font-extrabold text-[#002F6C]">${escapeHtml(getBrandInfo().name.toUpperCase())}</h1>
+              <p class="text-xs text-slate-500">Subscription Receipt${getBrandInfo().address ? ' • ' + escapeHtml(getBrandInfo().address) : ''}</p>
             </div>
           </div>
           <div class="grid grid-cols-2 gap-3 text-xs bg-slate-50 p-4 rounded-xl border border-slate-200">
@@ -8675,13 +9199,17 @@
       reader.readAsDataURL(file);
     }
 
-    function resetSiteLogo() {
+    function setCustomSiteTheme(primaryHex, accentHex) {
       const s = ensureSiteSettings();
-      s.customLogoDataUrl = '';
+      const p = primaryHex || document.getElementById('site-custom-primary')?.value || s.customPrimaryColor || '#1E3A8A';
+      const a = accentHex || document.getElementById('site-custom-accent')?.value || s.customAccentColor || '#FBBF24';
+      s.customPrimaryColor = p;
+      s.customAccentColor = a;
+      s.themePreset = 'custom';
       saveState();
       applySiteSettingsToDOM();
       render();
-      showToast('Website logo restored to default.');
+      showToast('Custom color theme applied!');
     }
 
     function savePortalOperationsSettings(e) {
@@ -9023,18 +9551,15 @@
                   <img src="${logoSrc}" alt="Current Logo" class="w-full h-full object-contain rounded-full" />
                 </div>
                 <div class="flex-1 min-w-0 space-y-2">
-                  <p class="text-xs font-bold text-slate-700">Upload a custom logo from your device</p>
-                  <div class="flex flex-wrap items-center gap-2">
-                    <label class="px-3.5 py-2 rounded-xl text-xs font-bold bg-blue-700 text-white hover:bg-blue-800 cursor-pointer inline-flex items-center gap-1.5">
-                      <i data-lucide="upload" class="w-3.5 h-3.5"></i> Choose Logo Image
-                      <input type="file" accept="image/*" onchange="handleSiteLogoUpload(event)" class="hidden" />
-                    </label>
-                    ${s.customLogoDataUrl ? `
-                      <button type="button" onclick="resetSiteLogo()" class="px-3 py-2 rounded-xl text-xs font-bold bg-slate-200 text-slate-700 hover:bg-slate-300">
-                        Reset Default Logo
-                      </button>
-                    ` : ''}
-                  </div>
+                  ${getCreatorSettings().allowCustomLogo !== false ? `
+                    <p class="text-xs font-bold text-slate-700">Upload a custom logo from your device</p>
+                    <div class="flex flex-wrap items-center gap-2">
+                      <label class="px-3.5 py-2 rounded-xl text-xs font-bold bg-blue-700 text-white hover:bg-blue-800 cursor-pointer inline-flex items-center gap-1.5">
+                        <i data-lucide="upload" class="w-3.5 h-3.5"></i> Choose Logo Image
+                        <input type="file" accept="image/*" onchange="handleSiteLogoUpload(event)" class="hidden" />
+                      </label>
+                    </div>
+                  ` : `<p class="text-xs font-bold text-amber-700">Logo upload is currently managed by Creator Admin.</p>`}
                 </div>
               </div>
 
@@ -9056,6 +9581,7 @@
             </div>
 
             <!-- 3. Website Theme Switcher -->
+            ${getCreatorSettings().allowThemeCustomization !== false ? `
             <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
               <div>
                 <h3 class="text-base font-extrabold text-slate-900 flex items-center gap-2">
@@ -9083,6 +9609,39 @@
                 }).join('')}
               </div>
 
+              <!-- Custom Color Wheel Theme Builder -->
+              <div class="p-4 rounded-2xl border-2 ${s.themePreset === 'custom' ? 'border-blue-600 bg-blue-50/50' : 'border-slate-200 bg-slate-50/70'} space-y-3">
+                <div class="flex items-center justify-between gap-2 flex-wrap">
+                  <div class="flex items-center gap-2.5">
+                    <span class="w-7 h-7 rounded-full border-2 border-white shadow-md shrink-0" style="background: conic-gradient(red, yellow, lime, aqua, blue, magenta, red);"></span>
+                    <div>
+                      <div class="text-xs font-extrabold text-slate-900">Custom Color Wheel Theme</div>
+                      <div class="text-[11px] text-slate-500">Pick any Primary &amp; Accent color from the full spectrum</div>
+                    </div>
+                  </div>
+                  ${s.themePreset === 'custom' ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-blue-600 text-white">Active</span>` : ''}
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <label class="flex items-center justify-between gap-3 p-2.5 rounded-xl bg-white border border-slate-200 cursor-pointer">
+                    <div>
+                      <div class="text-xs font-bold text-slate-800">Primary Color</div>
+                      <div class="text-[10px] text-slate-500 font-mono">${escapeHtml(s.customPrimaryColor || '#1E3A8A')}</div>
+                    </div>
+                    <input id="site-custom-primary" type="color" value="${escapeHtml(s.customPrimaryColor || '#1E3A8A')}" onchange="setCustomSiteTheme()" class="w-10 h-9 rounded-lg border-0 cursor-pointer bg-transparent p-0" />
+                  </label>
+                  <label class="flex items-center justify-between gap-3 p-2.5 rounded-xl bg-white border border-slate-200 cursor-pointer">
+                    <div>
+                      <div class="text-xs font-bold text-slate-800">Accent / Highlight</div>
+                      <div class="text-[10px] text-slate-500 font-mono">${escapeHtml(s.customAccentColor || '#FBBF24')}</div>
+                    </div>
+                    <input id="site-custom-accent" type="color" value="${escapeHtml(s.customAccentColor || '#FBBF24')}" onchange="setCustomSiteTheme()" class="w-10 h-9 rounded-lg border-0 cursor-pointer bg-transparent p-0" />
+                  </label>
+                </div>
+                <button type="button" onclick="setCustomSiteTheme()" class="px-4 py-2 rounded-xl text-xs font-extrabold text-white bg-slate-900 hover:bg-black shadow-sm">
+                  Apply Color Wheel Theme
+                </button>
+              </div>
+
               <!-- Quick Link to Teacher Name Management -->
               <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-3">
                 <div>
@@ -9094,6 +9653,12 @@
                 </button>
               </div>
             </div>
+            ` : `
+            <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+              <h3 class="text-base font-extrabold text-slate-900">🎨 Website Color Theme</h3>
+              <p class="text-xs text-amber-700 font-semibold mt-1">Theme customization is currently locked by Creator Admin.</p>
+            </div>
+            `}
           </div>
 
           <!-- 3B. Portal Operations, Auto-Expiry Timers & Contact Info -->
@@ -9598,7 +10163,8 @@
 
     function payPendingFee(month) {
       if (!state.currentUser || state.currentUser.role !== 'admin') {
-        showToast('Please pay pending fees at Haider Campus, Karim Park, Lahore (0323-7235498).', 'info');
+        const _b = getBrandInfo();
+        showToast(_b.contactLine ? `Please pay pending fees at ${_b.name} (${_b.contactLine}).` : `Please pay pending fees at ${_b.name} office.`, 'info');
         return;
       }
       const stu = getCurrentEntity();
@@ -9630,7 +10196,8 @@
         const pal = getThemePalette(siteCfg.themePreset);
         const logoSrc = getAcademyLogoSrc();
         return `
-          <div class="min-h-screen flex items-center justify-center p-4" style="background: ${pal.loginBg};">
+          <div class="min-h-screen flex flex-col items-center justify-center p-4" style="background: ${pal.loginBg};">
+            ${renderEventCelebrationBanner('login')}
             <div class="max-w-md w-full bg-white rounded-3xl shadow-2xl overflow-hidden border-2" style="border-color: ${pal.accentHex}; border-top: 5px solid ${pal.borderHex};">
               <div class="px-8 pt-8 pb-5 text-center" style="background: ${pal.headerGrad}; border-bottom: 3px solid ${pal.accentHex};">
                 <div class="w-20 h-20 mx-auto rounded-full bg-white p-1 overflow-hidden mb-3" style="border: 2.5px solid ${pal.borderHex}; box-shadow: 0 0 0 2.5px ${pal.accentHex};">
@@ -9671,7 +10238,8 @@
 
       // Main Unified Website Interface: Yahya e-School (Black & Gold Theme)
       return `
-        <div class="min-h-screen flex items-center justify-center p-4" style="background: radial-gradient(circle at top, #1f1a0d 0%, #09090B 55%, #000000 100%);">
+        <div class="min-h-screen flex flex-col items-center justify-center p-4" style="background: radial-gradient(circle at top, #1f1a0d 0%, #09090B 55%, #000000 100%);">
+          ${renderEventCelebrationBanner('login')}
           <div class="max-w-md w-full bg-zinc-950 rounded-3xl shadow-[0_24px_60px_rgba(212,175,55,0.22)] overflow-hidden border-2 border-amber-400/70" style="border-top: 5px solid #FBBF24;">
             <div class="px-8 pt-8 pb-6 text-center" style="background: linear-gradient(135deg, #000000 0%, #18181B 60%, #27272A 100%); border-bottom: 2px solid rgba(251,191,36,0.45);">
               <div class="w-24 h-24 mx-auto rounded-full bg-black p-1 overflow-hidden mb-3.5 shadow-[0_0_25px_rgba(251,191,36,0.45)]" style="border: 2.5px solid #FBBF24;">
