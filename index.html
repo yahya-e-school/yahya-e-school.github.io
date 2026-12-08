@@ -648,10 +648,10 @@
         },
         subscriptions: [],
         siteSettings: {
-          showBanner: true,
-          bannerTitle: 'This website is under testing',
-          bannerSubtitle: '(It may contain some errors)',
-          bannerStyle: 'red',
+          instituteNoticeEnabled: false,
+          instituteNoticeTitle: '',
+          instituteNoticeSubtitle: '',
+          instituteNoticeStyle: 'blue',
           academyName: "The Achiever's Academy",
           academyTagline: 'Everyone Is An Achiever',
           customLogoDataUrl: '',
@@ -2570,10 +2570,10 @@
       const isPrimary = isPrimaryAchieversInstitute();
       const activeInst = (typeof getActiveInstitute === 'function') ? getActiveInstitute() : null;
       const defaults = {
-        showBanner: true,
-        bannerTitle: 'This website is under testing',
-        bannerSubtitle: '(It may contain some errors)',
-        bannerStyle: 'red',
+        instituteNoticeEnabled: false,
+        instituteNoticeTitle: '',
+        instituteNoticeSubtitle: '',
+        instituteNoticeStyle: 'blue',
         academyName: isPrimary ? "The Achiever's Academy" : ((activeInst && activeInst.name) || 'Institute Portal'),
         academyTagline: isPrimary ? 'Everyone Is An Achiever' : ((activeInst && activeInst.campus) || ((typeof getCreatorSettings === 'function' && getCreatorSettings().defaultTagline) || 'Academic Management Portal')),
         academyAddress: isPrimary ? 'Haider Campus, Kareem Park, Lahore' : ((activeInst && activeInst.campus) || ''),
@@ -2599,7 +2599,7 @@
       const merged = {
         ...defaults,
         ...saved,
-        showBanner: saved.showBanner !== undefined ? Boolean(saved.showBanner) : defaults.showBanner
+        instituteNoticeEnabled: saved.instituteNoticeEnabled !== undefined ? Boolean(saved.instituteNoticeEnabled) : false
       };
       if (!isPrimary) {
         if (!saved.academyName || saved.academyName === "The Achiever's Academy") merged.academyName = defaults.academyName;
@@ -2688,12 +2688,12 @@
       const titleEl = document.getElementById('testing-banner-title');
       const subEl = document.getElementById('testing-banner-subtitle');
       const iconEl = document.getElementById('testing-banner-icon');
-      const bStyle = BANNER_STYLE_PRESETS[s.bannerStyle] || BANNER_STYLE_PRESETS.red;
+      const cCfgDom = (typeof getCreatorSettings === 'function') ? getCreatorSettings() : {};
+      const bStyle = BANNER_STYLE_PRESETS[cCfgDom.globalTestingBannerStyle || 'red'] || BANNER_STYLE_PRESETS.red;
 
       const toastEl = document.getElementById('toast-container');
-      const cCfgDom = (typeof getCreatorSettings === 'function') ? getCreatorSettings() : {};
       const globalTestingEnabled = cCfgDom.globalShowTestingBanner !== false;
-      const showBannerNow = !isMainPublicLogin && !isCreatorRole && globalTestingEnabled && s.showBanner;
+      const showBannerNow = !isMainPublicLogin && !isCreatorRole && globalTestingEnabled;
       if (bannerEl) {
         if (showBannerNow) {
           bannerEl.classList.remove('hidden');
@@ -6064,6 +6064,7 @@
         globalShowTestingBanner: true,
         globalTestingBannerText: 'This website is under testing',
         globalTestingBannerSubtext: '(It may contain some errors)',
+        globalTestingBannerStyle: 'red',
         globalShowAchiAi: true,
         requireCredsOnDelete: true,
         defaultTagline: 'Academic Management Portal',
@@ -6179,6 +6180,8 @@
       cfg.globalShowTestingBanner = Boolean(document.getElementById('ctrl-testing-banner')?.checked);
       cfg.globalTestingBannerText = (document.getElementById('ctrl-testing-text')?.value || 'This website is under testing').trim();
       cfg.globalTestingBannerSubtext = (document.getElementById('ctrl-testing-subtext')?.value || '(It may contain some errors)').trim();
+      const tStyle = document.getElementById('ctrl-testing-style')?.value;
+      if (tStyle && BANNER_STYLE_PRESETS[tStyle]) cfg.globalTestingBannerStyle = tStyle;
       cfg.globalShowAchiAi = Boolean(document.getElementById('ctrl-achi-ai')?.checked);
       cfg.requireCredsOnDelete = Boolean(document.getElementById('ctrl-req-delete-creds')?.checked);
       saveSaasRegistry();
@@ -6224,12 +6227,33 @@
       return n;
     }
 
+    function renderInstituteOwnAnnouncementBanner(user) {
+      if (!user || user.role === 'superadmin') return '';
+      const s = getSiteSettings();
+      if (!s.instituteNoticeEnabled || !s.instituteNoticeTitle) return '';
+      const st = BANNER_STYLE_PRESETS[s.instituteNoticeStyle] || BANNER_STYLE_PRESETS.blue;
+      return `
+        <div class="mb-4 rounded-2xl px-4 py-3 text-white shadow-md flex items-center justify-between gap-3 border"
+          style="background: ${st.bg}; border-color: ${st.border};">
+          <div class="flex items-center gap-3 min-w-0">
+            <span class="text-lg shrink-0">📢</span>
+            <div class="min-w-0">
+              <div class="text-xs sm:text-sm font-extrabold">${escapeHtml(s.instituteNoticeTitle)}</div>
+              ${s.instituteNoticeSubtitle ? `<div class="text-[11px]" style="color: ${st.subColor};">${escapeHtml(s.instituteNoticeSubtitle)}</div>` : ''}
+            </div>
+          </div>
+          <span class="px-2.5 py-0.5 rounded-full bg-white/15 text-[10px] font-bold shrink-0">Institute Notice</span>
+        </div>
+      `;
+    }
+
     function renderGlobalCreatorBroadcastBanner(user) {
       if (!user || user.role === 'superadmin') return '';
       const eventHtml = (typeof renderEventCelebrationBanner === 'function') ? renderEventCelebrationBanner('dashboard', user) : '';
+      const instNoticeHtml = renderInstituteOwnAnnouncementBanner(user);
       const n = getGlobalCreatorNotice();
-      if (!n.enabled || (!n.title && !n.message)) return eventHtml;
-      if (n.audience === 'admin_only' && user.role !== 'admin') return '';
+      if (!n.enabled || (!n.title && !n.message)) return eventHtml + instNoticeHtml;
+      if (n.audience === 'admin_only' && user.role !== 'admin') return eventHtml + instNoticeHtml;
       const styles = n.severity === 'urgent'
         ? { wrap: 'border-rose-400 bg-rose-50 text-rose-950', iconBg: 'bg-rose-600 text-white', badge: 'bg-rose-200 text-rose-950', icon: '🚨' }
         : n.severity === 'info'
@@ -6238,7 +6262,7 @@
       const expText = n.expiresAt && Number(n.expiresAt) > Date.now()
         ? ` • Valid until ${new Date(Number(n.expiresAt)).toLocaleDateString()}`
         : '';
-      return eventHtml + `
+      return eventHtml + instNoticeHtml + `
         <div class="mb-5 rounded-2xl border-2 ${styles.wrap} p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm">
           <div class="flex items-start gap-3">
             <div class="w-9 h-9 rounded-xl ${styles.iconBg} flex items-center justify-center shrink-0 text-base font-bold">${styles.icon}</div>
@@ -6765,9 +6789,12 @@
                 <input id="ctrl-testing-banner" type="checkbox" ${cfg.globalShowTestingBanner !== false ? 'checked' : ''} class="w-4 h-4 accent-amber-600" />
                 <span class="text-xs font-extrabold text-amber-950">Show Top "Website Under Testing" Status Bar</span>
               </label>
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                 <input id="ctrl-testing-text" value="${escapeHtml(cfg.globalTestingBannerText || 'This website is under testing')}" placeholder="Banner main text" class="px-3 py-2 rounded-xl border border-amber-300 text-xs font-bold bg-white" />
                 <input id="ctrl-testing-subtext" value="${escapeHtml(cfg.globalTestingBannerSubtext || '(It may contain some errors)')}" placeholder="Banner subtitle" class="px-3 py-2 rounded-xl border border-amber-300 text-xs bg-white" />
+                <select id="ctrl-testing-style" class="px-3 py-2 rounded-xl border border-amber-300 text-xs font-bold bg-white">
+                  ${Object.entries(BANNER_STYLE_PRESETS).map(([k, v]) => `<option value="${k}" ${(cfg.globalTestingBannerStyle || 'red') === k ? 'selected' : ''}>${v.label}</option>`).join('')}
+                </select>
               </div>
             </div>
             <button type="submit" class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow-sm">Save Platform Controls</button>
@@ -9090,11 +9117,10 @@
     // =========================================================================
     function toggleTestingBannerSetting() {
       const s = ensureSiteSettings();
-      s.showBanner = !s.showBanner;
+      s.instituteNoticeEnabled = !s.instituteNoticeEnabled;
       saveState();
-      applySiteSettingsToDOM();
       render();
-      showToast(s.showBanner ? 'Top announcement banner is now visible.' : 'Top announcement banner has been hidden.');
+      showToast(s.instituteNoticeEnabled ? 'Institute announcement banner is now visible to your portal.' : 'Institute announcement banner hidden.');
     }
 
     function saveBannerSettings(e) {
@@ -9104,40 +9130,33 @@
       const subInput = document.getElementById('setting-banner-subtitle');
       const styleInput = document.getElementById('setting-banner-style');
       const showInput = document.getElementById('setting-banner-show');
-      if (titleInput) s.bannerTitle = titleInput.value.trim() || 'Announcement';
-      if (subInput) s.bannerSubtitle = subInput.value.trim();
-      if (styleInput && BANNER_STYLE_PRESETS[styleInput.value]) s.bannerStyle = styleInput.value;
-      if (showInput) s.showBanner = Boolean(showInput.checked);
+      if (titleInput) s.instituteNoticeTitle = titleInput.value.trim() || 'Institute Announcement';
+      if (subInput) s.instituteNoticeSubtitle = subInput.value.trim();
+      if (styleInput && BANNER_STYLE_PRESETS[styleInput.value]) s.instituteNoticeStyle = styleInput.value;
+      if (showInput) s.instituteNoticeEnabled = Boolean(showInput.checked);
       saveState();
-      applySiteSettingsToDOM();
       render();
-      showToast('Announcement banner settings saved!');
+      showToast('Institute announcement saved (visible only inside your institute portal)!');
     }
 
     function applyBannerQuickPreset(preset) {
       const s = ensureSiteSettings();
-      if (preset === 'testing') {
-        s.showBanner = true;
-        s.bannerTitle = 'This website is under testing';
-        s.bannerSubtitle = '(It may contain some errors)';
-        s.bannerStyle = 'red';
-      } else if (preset === 'admissions') {
-        s.showBanner = true;
-        s.bannerTitle = 'Admissions Open for 2026 Session!';
-        s.bannerSubtitle = 'Contact Academy Office for Registration & RTS Schedule';
-        s.bannerStyle = 'blue';
+      if (preset === 'admissions') {
+        s.instituteNoticeEnabled = true;
+        s.instituteNoticeTitle = 'Admissions Open for 2026 Session!';
+        s.instituteNoticeSubtitle = 'Contact Institute Office for Registration & RTS Schedule';
+        s.instituteNoticeStyle = 'blue';
       } else if (preset === 'exams') {
-        s.showBanner = true;
-        s.bannerTitle = 'RTS Monthly & Board Test Series Active';
-        s.bannerSubtitle = 'Students must bring QR Cards & Check Timetable Regularly';
-        s.bannerStyle = 'amber';
+        s.instituteNoticeEnabled = true;
+        s.instituteNoticeTitle = 'RTS Monthly & Board Test Series Active';
+        s.instituteNoticeSubtitle = 'Students must bring QR Cards & Check Timetable Regularly';
+        s.instituteNoticeStyle = 'amber';
       } else if (preset === 'hide') {
-        s.showBanner = false;
+        s.instituteNoticeEnabled = false;
       }
       saveState();
-      applySiteSettingsToDOM();
       render();
-      showToast(preset === 'hide' ? 'Banner removed from website.' : 'Announcement preset applied!');
+      showToast(preset === 'hide' ? 'Institute announcement hidden.' : 'Institute announcement preset applied!');
     }
 
     function saveBrandingSettings(e) {
@@ -9462,8 +9481,8 @@
               <p class="text-xs text-slate-500 mt-1">Manage top announcement banner, website logo, academy name, and portal theme. Changes sync live.</p>
             </div>
             <div class="flex items-center gap-2">
-              <span class="px-3 py-1.5 rounded-xl text-xs font-bold ${s.showBanner ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-slate-100 text-slate-600 border border-slate-200'}">
-                Banner: ${s.showBanner ? 'Active' : 'Hidden'}
+              <span class="px-3 py-1.5 rounded-xl text-xs font-bold ${s.instituteNoticeEnabled ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-slate-100 text-slate-600 border border-slate-200'}">
+                Institute Notice: ${s.instituteNoticeEnabled ? 'Active' : 'Hidden'}
               </span>
               <span class="px-3 py-1.5 rounded-xl text-xs font-bold bg-blue-50 text-blue-700 border border-blue-200">
                 Theme: ${escapeHtml(activeTheme.name)}
@@ -9471,67 +9490,67 @@
             </div>
           </div>
 
-          <!-- 1. Top Notice / Announcement Banner Control -->
+          <!-- 1. Institute-Only Announcement Banner Control -->
           <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
             <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
               <div>
                 <h3 class="text-base font-extrabold text-slate-900 flex items-center gap-2">
-                  <i data-lucide="megaphone" class="w-4 h-4 text-rose-600"></i> Top Website Announcement / Testing Banner
+                  <i data-lucide="megaphone" class="w-4 h-4 text-blue-600"></i> Institute Announcement Banner (Your Portal Only)
                 </h3>
-                <p class="text-xs text-slate-500">Remove the "This website is under testing" notice or publish your own custom announcement.</p>
+                <p class="text-xs text-slate-500">Shown ONLY to your Institute Admin, Teachers, and Students. Does not affect other institutes or the Creator platform status bar.</p>
               </div>
               <button type="button" onclick="toggleTestingBannerSetting()"
-                class="px-4 py-2 rounded-xl text-xs font-extrabold transition flex items-center gap-2 ${s.showBanner ? 'bg-rose-600 text-white hover:bg-rose-700' : 'bg-emerald-600 text-white hover:bg-emerald-700'}">
-                <i data-lucide="${s.showBanner ? 'eye-off' : 'eye'}" class="w-4 h-4"></i>
-                ${s.showBanner ? 'Hide / Remove Banner' : 'Show Banner'}
+                class="px-4 py-2 rounded-xl text-xs font-extrabold transition flex items-center gap-2 ${s.instituteNoticeEnabled ? 'bg-rose-600 text-white hover:bg-rose-700' : 'bg-emerald-600 text-white hover:bg-emerald-700'}">
+                <i data-lucide="${s.instituteNoticeEnabled ? 'eye-off' : 'eye'}" class="w-4 h-4"></i>
+                ${s.instituteNoticeEnabled ? 'Hide Announcement' : 'Show Announcement'}
               </button>
             </div>
 
             <!-- Live Preview -->
+            ${(() => { const instBStyle = BANNER_STYLE_PRESETS[s.instituteNoticeStyle] || BANNER_STYLE_PRESETS.blue; return `
             <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 flex flex-col items-center gap-2">
-              <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Live Banner Preview ${s.showBanner ? '' : '(Currently Hidden)'}</span>
-              <div class="inline-flex items-center gap-3 px-4 py-2 rounded-xl max-w-xl ${s.showBanner ? '' : 'opacity-40'}"
-                style="background: ${bStyle.bg}; border: 1.5px solid ${bStyle.border}; box-shadow: ${bStyle.shadow};">
-                <i data-lucide="alert-triangle" class="w-4 h-4 text-white shrink-0"></i>
+              <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Live Preview (Your Institute Only) ${s.instituteNoticeEnabled ? '' : '(Currently Hidden)'}</span>
+              <div class="inline-flex items-center gap-3 px-4 py-2 rounded-xl max-w-xl ${s.instituteNoticeEnabled ? '' : 'opacity-40'}"
+                style="background: ${instBStyle.bg}; border: 1.5px solid ${instBStyle.border}; box-shadow: ${instBStyle.shadow};">
+                <span class="text-sm">📢</span>
                 <div class="flex flex-col text-left leading-snug">
-                  <span class="text-xs sm:text-sm font-extrabold text-white">${escapeHtml(s.bannerTitle)}</span>
-                  ${s.bannerSubtitle ? `<span class="text-[11px] font-medium" style="color: ${bStyle.subColor};">${escapeHtml(s.bannerSubtitle)}</span>` : ''}
+                  <span class="text-xs sm:text-sm font-extrabold text-white">${escapeHtml(s.instituteNoticeTitle || 'Your Institute Announcement')}</span>
+                  ${s.instituteNoticeSubtitle ? `<span class="text-[11px] font-medium" style="color: ${instBStyle.subColor};">${escapeHtml(s.instituteNoticeSubtitle)}</span>` : ''}
                 </div>
               </div>
-            </div>
+            </div>`; })()}
 
             <!-- Quick Presets -->
             <div class="flex flex-wrap items-center gap-2">
               <span class="text-xs font-bold text-slate-600 mr-1">Quick Presets:</span>
-              <button type="button" onclick="applyBannerQuickPreset('testing')" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100">Testing Notice (Default)</button>
               <button type="button" onclick="applyBannerQuickPreset('admissions')" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100">Admissions Open</button>
               <button type="button" onclick="applyBannerQuickPreset('exams')" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200 hover:bg-amber-100">Exam / RTS Alert</button>
-              <button type="button" onclick="applyBannerQuickPreset('hide')" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-100 text-slate-700 border border-slate-200 hover:bg-slate-200">Remove Banner Completely</button>
+              <button type="button" onclick="applyBannerQuickPreset('hide')" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-100 text-slate-700 border border-slate-200 hover:bg-slate-200">Hide Announcement</button>
             </div>
 
             <form onsubmit="saveBannerSettings(event)" class="grid grid-cols-1 md:grid-cols-3 gap-4 pt-2">
               <div>
                 <label class="block text-xs font-bold text-slate-700 mb-1">Announcement Title</label>
-                <input id="setting-banner-title" type="text" required value="${escapeHtml(s.bannerTitle)}"
+                <input id="setting-banner-title" type="text" required value="${escapeHtml(s.instituteNoticeTitle || '')}"
                   placeholder="e.g. Admissions Open 2026"
                   class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600" />
               </div>
               <div>
                 <label class="block text-xs font-bold text-slate-700 mb-1">Subtitle / Details (Optional)</label>
-                <input id="setting-banner-subtitle" type="text" value="${escapeHtml(s.bannerSubtitle)}"
+                <input id="setting-banner-subtitle" type="text" value="${escapeHtml(s.instituteNoticeSubtitle || '')}"
                   placeholder="e.g. Visit office or contact WhatsApp"
                   class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600" />
               </div>
               <div>
                 <label class="block text-xs font-bold text-slate-700 mb-1">Banner Color Style</label>
                 <select id="setting-banner-style" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-blue-600">
-                  ${Object.entries(BANNER_STYLE_PRESETS).map(([k, v]) => `<option value="${k}" ${s.bannerStyle === k ? 'selected' : ''}>${v.label}</option>`).join('')}
+                  ${Object.entries(BANNER_STYLE_PRESETS).map(([k, v]) => `<option value="${k}" ${(s.instituteNoticeStyle || 'blue') === k ? 'selected' : ''}>${v.label}</option>`).join('')}
                 </select>
               </div>
               <div class="md:col-span-3 flex flex-wrap items-center justify-between gap-3 pt-1">
                 <label class="inline-flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
-                  <input id="setting-banner-show" type="checkbox" ${s.showBanner ? 'checked' : ''} class="w-4 h-4 rounded text-blue-600" />
-                  Display announcement banner at top of website
+                  <input id="setting-banner-show" type="checkbox" ${s.instituteNoticeEnabled ? 'checked' : ''} class="w-4 h-4 rounded text-blue-600" />
+                  Display announcement inside your institute's portals
                 </label>
                 <button type="submit" class="px-5 py-2.5 rounded-xl text-xs font-extrabold text-white bg-blue-700 hover:bg-blue-800 shadow-sm">
                   Save Announcement
@@ -11733,9 +11752,9 @@
               <i data-lucide="bell" class="w-5 h-5 text-amber-500"></i>
               Official Notices, Warnings &amp; Shared Updates
             </h3>
-            ${siteCfg.showBanner ? `
+            ${siteCfg.instituteNoticeEnabled && siteCfg.instituteNoticeTitle ? `
               <div class="p-4 rounded-xl border border-amber-300 bg-amber-50 text-amber-900 text-xs sm:text-sm font-semibold">
-                📢 <strong>${escapeHtml(siteCfg.bannerTitle || 'Notice')}:</strong> ${escapeHtml(siteCfg.bannerSubtitle || '')}
+                📢 <strong>${escapeHtml(siteCfg.instituteNoticeTitle || 'Notice')}:</strong> ${escapeHtml(siteCfg.instituteNoticeSubtitle || '')}
               </div>
             ` : ''}
             <div class="p-4 rounded-xl border border-rose-200 bg-rose-50 text-rose-900 text-xs leading-relaxed">
@@ -13214,10 +13233,10 @@ function buildStudentAiReply(student, rawQuery) {
       if (/(banner|announcement).*(off|hide|band|remove|hatao)|(banner|announcement).*(on|show|chalu|lagao)/.test(ql)) {
         const turnOn = /(on|show|chalu|lagao)/.test(ql);
         const cfg = ensureSiteSettings();
-        cfg.showBanner = turnOn;
+        cfg.instituteNoticeEnabled = turnOn;
         saveState();
-        applySiteSettingsToDOM();
-        return `${aiDoneBadge('Banner Updated')}<br>Website announcement banner ab <strong>${turnOn ? 'ON (Visible)' : 'OFF (Hidden)'}</strong> kar diya gaya hai.`;
+        render();
+        return `${aiDoneBadge('Institute Announcement Updated')}<br>Aapke institute ka announcement banner ab <strong>${turnOn ? 'ON (Visible)' : 'OFF (Hidden)'}</strong> kar diya gaya hai.`;
       }
 
       if (/(add|naya|new|shamil|register).*(teacher|ustad|staff|ٹیچر)|(teacher|ٹیچر).*(add|naya|new|shamil|register)/.test(ql)) {
